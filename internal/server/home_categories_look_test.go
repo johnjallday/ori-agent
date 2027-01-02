@@ -19,6 +19,9 @@ func TestCategoryLookOnlyStartsInExactReviewedLocation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if err := os.WriteFile(filepath.Join(home, "Work/Projects/ori-agent/go.mod"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(filepath.Join(home, "Work/Private"), filepath.Join(home, "Work/Projects/link")); err != nil {
 		t.Fatal(err)
 	}
@@ -75,8 +78,20 @@ func TestCategoryLookOnlyStartsInExactReviewedLocation(t *testing.T) {
 		if action == "open" && fmt.Sprint(isolated["saved_looks"]) != "[Software]" {
 			t.Fatal("missing review state in the local sheet", isolated)
 		}
-		if action == "navigation" && isolated["saved_looks"] != nil {
-			t.Fatal("Places must not expose saved reviews", isolated)
+		if action == "navigation" {
+			if isolated["saved_looks"] != nil {
+				t.Fatal("Places must not expose saved reviews", isolated)
+			}
+			for _, raw := range isolated["categories"].([]any) {
+				entry := raw.(map[string]any)
+				want := float64(0)
+				if entry["name"] == "Software" {
+					want = 1
+				}
+				if entry["findings"] != want || entry["count"] != float64(0) {
+					t.Fatal("findings changed category membership", entry)
+				}
+			}
 		}
 		if strings.Contains(fmt.Sprint(isolated), "ori-agent") {
 			t.Fatal(isolated)

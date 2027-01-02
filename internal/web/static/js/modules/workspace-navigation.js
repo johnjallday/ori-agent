@@ -4,7 +4,12 @@ import { workspaceRootURL } from './workspace-routes.js';
 import { chromeText as escape } from './workspace-command-chrome.js';
 import { prepareVisit } from './base-place.js';
 import { isGroupWorkspace, isBase } from './workspace-map-snapshot.js';
-import { categoryPlaces, personalHQ, relatedWorkspaces } from './category-places.js';
+import {
+  categoryPlaces,
+  categoryRequest,
+  personalHQ,
+  relatedWorkspaces
+} from './category-places.js';
 
 export { isBase };
 
@@ -12,7 +17,6 @@ const everyday = row =>
   !isGroupWorkspace(row) && ['desktop', 'documents', 'downloads'].includes(row.navigation_kind);
 
 const paths = {
-  tag: 'M3 3h9l9 9-9 9-9-9z M8 7a1 1 0 1 0 0 2 1 1 0 1 0 0-2',
   add: 'M12 4v16 M4 12h16',
   arrow: 'M9 5l7 7-7 7',
   home: 'M3 10 12 3l9 7v10H3z M9 20v-7h6v7',
@@ -26,11 +30,36 @@ function icon(kind) {
   return `<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round" stroke-width="1.7"><path d="${paths[kind]}"/></svg>`;
 }
 
-function categoryHTML(entries, open) {
+function categoryHTML(entries, open, expanded, hasIdeas) {
   if (!entries.length) return '';
-  const items = entries.map(({ name, count }) => {
+  const items = entries.map(({ name, count, findings }) => {
+    const noun = findings === 1 ? 'finding' : 'findings';
+    const findingBadge = Number.isInteger(findings)
+      ? `<small title="${findings} saved ${noun}">${findings}<span class="visually-hidden"> ${noun}</span></small>`
+      : '';
     const label = escape(name);
-    return `<li><button type="button" data-category="${label}" title="${label}" aria-haspopup="dialog">${icon('tag')}<span>${label}</span><small>${count}<span class="visually-hidden"> ${count === 1 ? 'folder' : 'folders'}</span></small></button></li>`;
+    const shown = expanded.has(name);
+    const totals = expanded.get(name);
+    const shortcut = (action, title, total) => {
+      const badge = Number.isInteger(total) ? `<small>${total}</small>` : '';
+      return `<li><button type="button" data-category-${action}="${label}" aria-haspopup="dialog"><span>${title}</span>${badge}</button></li>`;
+    };
+    return `<li class="category-place">
+      <div class="category-place-row">
+        <button type="button" data-category-toggle="${label}" aria-expanded="${shown}" aria-label="Shortcuts for ${label}">${icon('arrow')}</button>
+        <button type="button" data-category="${label}" title="${label}" aria-haspopup="dialog"><span>${label}</span>${findingBadge}</button>
+      </div>
+      ${
+        shown
+          ? `<ul aria-label="${label}">
+        ${shortcut('findings', 'Findings', findings)}
+        ${shortcut('folders', 'Connected folders', count)}
+        ${hasIdeas ? shortcut('ideas', 'Ideas', totals?.ideas) : ''}
+        ${hasIdeas ? shortcut('saved', 'Saved ideas', totals?.saved) : ''}
+      </ul>`
+          : ''
+      }
+    </li>`;
   });
   return `<div class="destination-categories">
     <h3><button type="button" data-categories-toggle aria-expanded="${open}">${icon('arrow')}Categories</button></h3>
@@ -43,7 +72,9 @@ export function destinationHTML(
   currentId = '',
   expanded = new Map(),
   categories = [],
-  categoriesOpen = true
+  categoriesOpen = true,
+  expandedCategories = new Map(),
+  hasIdeas = true
 ) {
   const seen = new Set();
   const sections = new Map(
@@ -105,7 +136,8 @@ export function destinationHTML(
     `<a href="/?view=map" data-destination=""${current('')}>${icon('home')}<span>Home</span></a>` +
     [...sections]
       .map(([name, rows]) => {
-        if (name === 'Categories') return categoryHTML(categories, categoriesOpen);
+        if (name === 'Categories')
+          return categoryHTML(categories, categoriesOpen, expandedCategories, hasIdeas);
         return rows.length ? `${name ? `<h3>${name}</h3>` : ''}<ul>${rows.join('')}</ul>` : '';
       })
       .join('')
@@ -146,27 +178,106 @@ function mount(host) {
   let tree, current, hq;
   let categories = [];
   let categoriesOpen = true;
+  // Each expansion belongs only to this page and the current Assistant.
+  // Never put paths, project names or edited requests in Places.
+  const expandedCategories = new Map();
+  let pendingCounts;
+  async function refreshCounts() {
+    pendingCounts?.abort();
+    const pa = window.PersonalAssistantPanel?._state?.personalAssistant;
+    if (
+      !hq ||
+      !expandedCategories.size ||
+      !categoriesOpen ||
+      !pa?.assistant_id ||
+      pa.hq_workspace_id !== hq ||
+      document.hidden
+    )
+      return;
+    pendingCounts = new AbortController();
+    const { signal } = pendingCounts;
+    let counts;
+    try {
+      ({ counts } = await categoryRequest(
+        hq,
+        'ideas',
+        {
+          idea: { assistant_id: pa.assistant_id, counts_only: true }
+        },
+        signal
+      ));
+    } catch {
+      // Leave the links usable without presenting a failed read as zero.
+    }
+    if (signal.aborted) return;
+    for (const name of expandedCategories.keys())
+      expandedCategories.set(name, counts && Object.hasOwn(counts, name) ? counts[name] : null);
+    paint();
+  }
   const syncCategories = categoryPlaces((id, entries) => {
     if (hq !== id) categoriesOpen = true;
     hq = id;
     categories = entries;
+    for (const name of expandedCategories.keys()) {
+      if (!categories.some(row => row.name === name)) expandedCategories.delete(name);
+    }
     paint();
+    void refreshCounts();
   });
   nav.addEventListener('click', async event => {
     if (event.target.closest('[data-categories-toggle]')) {
       categoriesOpen = !categoriesOpen;
       paint();
+      void refreshCounts();
       return;
     }
-    const category = event.target.closest('[data-category], [data-category-create]');
+    const toggle = event.target.closest('[data-category-toggle]');
+    if (toggle) {
+      const name = toggle.dataset.categoryToggle;
+      if (expandedCategories.has(name)) expandedCategories.delete(name);
+      else expandedCategories.set(name, null);
+      paint();
+      void refreshCounts();
+      return;
+    }
+    const category = event.target.closest(
+      '[data-category], [data-category-create], [data-category-findings], [data-category-folders], [data-category-ideas], [data-category-saved]'
+    );
     if (category && hq) {
       const id = hq;
+      const {
+        category: label,
+        categoryFindings,
+        categoryFolders,
+        categoryIdeas,
+        categorySaved
+      } = category.dataset;
+      const name = label || categoryFindings || categoryFolders || categoryIdeas || categorySaved;
+      const origin = drawer.open ? trigger : category;
+      if (drawer.open) drawer.close();
+      if (categoryIdeas || categorySaved) {
+        const dialog = window.OriAssistantIdeas?.open(
+          id,
+          origin,
+          name,
+          categorySaved ? 'saved' : 'for'
+        );
+        dialog?.addEventListener('close', () => {
+          // Saving repaints the counts and can replace the original button.
+          if (document.activeElement !== document.body || id !== hq) return;
+          const key = categorySaved ? 'saved' : 'ideas';
+          const shortcut = nav.querySelector(`[data-category-${key}="${CSS.escape(name)}"]`);
+          (trigger.offsetWidth ? trigger : shortcut)?.focus({ preventScroll: true });
+        });
+        return;
+      }
       const { openCategories } = await import('./home-categories.js');
       if (id !== hq) return;
-      if (drawer.open) drawer.close();
       openCategories(id, {
         place: {
-          name: category.dataset.category,
+          name,
+          findings: !!categoryFindings,
+          folders: !!categoryFolders,
           create: category.hasAttribute('data-category-create'),
           related: members => relatedWorkspaces(tree, id, members)
         }
@@ -197,8 +308,17 @@ function mount(host) {
   function paint() {
     trigger.hidden = host.hidden;
     if (host.hidden) drawer.close();
+    // Manager setup also has Places, but no Assistant drawer.
     const html = tree
-      ? destinationHTML(tree, current, expanded, categories, categoriesOpen)
+      ? destinationHTML(
+          tree,
+          current,
+          expanded,
+          categories,
+          categoriesOpen,
+          expandedCategories,
+          Boolean(window.OriAssistantIdeas?.home(hq))
+        )
       : '<a href="/?view=map">Home</a><p>Places unavailable. Reload to try again.</p>';
     if (html === previous) return;
     previous = html;
@@ -209,6 +329,11 @@ function mount(host) {
         'data-expand',
         'data-destination',
         'data-category',
+        'data-category-toggle',
+        'data-category-findings',
+        'data-category-folders',
+        'data-category-ideas',
+        'data-category-saved',
         'data-category-create',
         'data-categories-toggle'
       ].find(attr => focus.hasAttribute(attr));

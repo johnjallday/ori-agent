@@ -1,7 +1,10 @@
+import { ideasChannel } from './category-places.js';
+import { starterBrowser } from './idea-starters.js';
+import { ideaDialog } from './idea-dialog.js';
 import { teamReport } from './team-report.js';
 import { ideaFinding, reviewIdea } from './assistant-ideas-reviews.js';
 
-// Only a saved, staffed Quick Setup workspace can supply a starter. Home's
+// Only a saved, staffed Quick Setup workspace can supply a manager review. Home's
 // projection is a display hint. The receiving review checks access again.
 const areas = ['documents', 'downloads', 'desktop'];
 
@@ -177,6 +180,24 @@ function highlight(id) {
       ?.classList.add('is-idea-target');
 }
 
+// Workspace drawers share the category browser. Only Home owns Quick Setup
+// and can supply the manager roster and its review actions.
+export function mountWorkspaceIdeas() {
+  const panel = window.PersonalAssistantPanel;
+  if (!panel || !document.getElementById('assistantIdeas')) return;
+  const ideas = assistantIdeas({
+    panel,
+    input: document.getElementById('personalAssistantInput'),
+    owner: () => {
+      const pa = panel._state.personalAssistant;
+      return pa?.state === 'active' ? pa.hq_workspace_id : '';
+    },
+    canReview: () => true
+  });
+  document.addEventListener('personal-assistant:status', ideas.refresh);
+  ideas.refresh();
+}
+
 export function assistantIdeas({
   panel,
   input,
@@ -188,19 +209,24 @@ export function assistantIdeas({
 }) {
   const card = document.getElementById('assistantIdeas');
   const trigger = document.getElementById('assistantIdeasButton');
-  const currentTeam = () => readyTeam(window.OriHomeCockpit?.getState()?.flattened);
-  const home = id => Boolean(id && id === owner() && currentTeam().size === areas.length);
+  const currentTeam = () =>
+    readyTeam(reviewTeam ? window.OriHomeCockpit?.getState()?.flattened : undefined);
+  const home = id => Boolean(id && id === owner());
   const personal = () =>
     owner() && window.PersonalAssistantRecipient?.current()?.kind === 'personal';
-  const available = () =>
-    personal() &&
+  const idle = () =>
     !panel.conversationLocked() &&
     !window.PersonalAssistantFolderContext?.hasFolder?.() &&
     !window.PersonalAssistantFolderContext?.current?.()?.picked &&
     !window.PersonalAssistantFolderContext?.isPending?.() &&
     !window.PersonalAssistantLink?.hasLink?.() &&
     !window.PersonalAssistantLink?.isPending?.();
+  const available = () => personal() && idle();
 
+  const assistant = () => panel._state.personalAssistant;
+  let modal;
+  let shownHQ;
+  let shownAssistant;
   let shownTeam;
   function hide() {
     shownTeam = null;
@@ -214,9 +240,17 @@ export function assistantIdeas({
     input.focus();
   }
   function refresh() {
+    if (modal && !modal.current()) modal.dialog.close();
     const team = currentTeam();
-    trigger.hidden = !personal() || !team.size;
-    if (!card.hidden && (trigger.hidden || shownTeam !== teamKey(team))) hide();
+    trigger.hidden = !personal();
+    if (
+      !card.hidden &&
+      (trigger.hidden ||
+        shownHQ !== owner() ||
+        shownAssistant !== assistant()?.assistant_id ||
+        shownTeam !== teamKey(team))
+    )
+      hide();
   }
   function updateSelection() {
     if (card.hidden) return;
@@ -235,7 +269,7 @@ export function assistantIdeas({
       (idea.area
         ? currentTeam().get(idea.area)?.id === team.get(idea.area).id
         : currentTeam().size > 0);
-    const notice = card.querySelector('.pa-ideas-notice');
+    const notice = card.querySelector(':scope > .pa-ideas-notice');
     notice.replaceChildren();
     if (!valid()) {
       notice.textContent =
@@ -264,15 +298,10 @@ export function assistantIdeas({
     cancel.focus();
   }
 
-  function show(rows, tab = 'for') {
+  function show(rows, tab = 'for', category) {
     const team = currentTeam();
     const welcome = Boolean(rows);
-    if (
-      !team.size ||
-      !personal() ||
-      (welcome && (!available() || !justHired(rows, team) || input.value))
-    )
-      return;
+    if (!personal() || (welcome && (!available() || !justHired(rows, team) || input.value))) return;
     const heading = node('h3', welcome ? 'Your team is ready!' : 'Ideas');
     heading.tabIndex = -1;
     card.replaceChildren(heading);
@@ -298,17 +327,45 @@ export function assistantIdeas({
       tabs.setAttribute('aria-label', 'Choose ideas');
       for (const [key, label] of [
         ['for', 'For you'],
-        ['more', 'Try something new'],
-        ['recent', 'Recent']
+        ['saved', 'Saved'],
+        ...(team.size
+          ? [
+              ['more', 'Try something new'],
+              ['recent', 'Recent']
+            ]
+          : [])
       ]) {
-        const b = button(label, () => show(null, key));
+        const b = button(label, () =>
+          show(null, key, key === 'for' || key === 'saved' ? category : undefined)
+        );
         b.setAttribute('aria-pressed', String(tab === key));
         tabs.append(b);
       }
       card.append(tabs);
+      if (tab === 'for' || tab === 'saved') {
+        const host = node('div', '', 'pa-starters');
+        card.append(host);
+        const hq = owner();
+        const pa = assistant();
+        starterBrowser({
+          host,
+          hq,
+          assistant: pa,
+          saved: tab === 'saved',
+          hide,
+          canReview: () => available() && canReview() && !input.value,
+          category,
+          onCategoryChange: name => {
+            category = name;
+          },
+          current: () =>
+            personal() && hq === owner() && pa.assistant_id === assistant()?.assistant_id,
+          reveal: el => window.PersonalAssistantTranscript?.revealControl(el, true)
+        });
+      }
     }
     const list = node('div', '', 'pa-ideas-list');
-    for (const idea of ideasFor(team, tab, recentIdeas(owner()))) {
+    for (const idea of tab === 'saved' ? [] : ideasFor(team, tab, recentIdeas(owner()))) {
       const row = button('', () => choose(idea, team, row));
       row.dataset.idea = idea.id;
       const art = node('span');
@@ -322,7 +379,7 @@ export function assistantIdeas({
       row.onmouseleave = row.onblur = updateSelection;
       list.append(row);
     }
-    if (!welcome && tab === 'for') void personalize(list, team);
+    if (!welcome && team.size && tab === 'for') void personalize(list, team);
     const actions = node('div', '', 'pa-ideas-actions');
     if (welcome)
       actions.append(
@@ -336,10 +393,16 @@ export function assistantIdeas({
     const notice = node('div', '', 'pa-ideas-notice');
     notice.setAttribute('role', 'status');
     card.append(
-      list.childElementCount ? list : node('p', 'Ideas you send in this tab will appear here.'),
+      ...(list.childElementCount
+        ? [list]
+        : tab === 'recent'
+          ? [node('p', 'Ideas you send in this tab will appear here.')]
+          : []),
       notice,
       actions
     );
+    shownHQ = owner();
+    shownAssistant = assistant()?.assistant_id;
     shownTeam = teamKey(team);
     card.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
@@ -362,10 +425,39 @@ export function assistantIdeas({
     }
   }
 
-  function open(id, tile) {
+  function open(id, tile, category, tab = 'for') {
     if (!home(id)) return;
+    if (category) {
+      const pa = assistant();
+      const assistantID = pa.assistant_id;
+      const current = () => home(id) && assistantID === assistant()?.assistant_id;
+      const dialog = ideaDialog({
+        hq: id,
+        assistant: pa,
+        category,
+        tab,
+        current,
+        // A modal decision also invalidates any older list behind the dialog.
+        onDecision: () => {
+          if (current() && card.querySelector('.pa-starters')) hide();
+        },
+        canReview: () => idle() && canReview() && !input.value,
+        prepareProject: () => {
+          if (!personal() && !panel.choosePersonal({ retry: 'Reopen the project review.' }))
+            return false;
+          return panel.isOpen() || panel.open(tile, { focus: false, preserveConversation: true });
+        }
+      });
+      if (dialog) {
+        modal = { dialog, current };
+        dialog.addEventListener('close', () => {
+          if (modal?.dialog === dialog) modal = null;
+        });
+      }
+      return dialog;
+    }
     if (!panel.isOpen() && !panel.open(tile, { focus: false, preserveConversation: true })) return;
-    show();
+    show(null, tab);
   }
 
   trigger.onclick = () => (card.hidden ? show() : back());
@@ -383,6 +475,20 @@ export function assistantIdeas({
     }
   });
   document.addEventListener('personal-assistant:recipient', refresh);
+  function clearStarters() {
+    modal?.dialog.close();
+    if (card.querySelector('.pa-starters')) hide();
+  }
+  document.addEventListener('home-categories:changed', clearStarters);
+  // Never send labels, paths or draft text between tabs.
+  ideasChannel()?.addEventListener('message', clearStarters);
+  window.addEventListener('pagehide', () => {
+    modal?.dialog.close();
+    hide();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) clearStarters();
+  });
   document.addEventListener('personal-assistant:conversation', hide);
   window.OriAssistantIdeas = {
     home,

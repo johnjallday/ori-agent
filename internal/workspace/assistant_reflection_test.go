@@ -20,10 +20,12 @@ func reflectionFixture(t *testing.T) (Store, *Workspace, *AssistantLearningStore
 	service := NewAssistantProgramStore(store)
 	projects := make([]*Workspace, 0, 3)
 	var station *Workspace
+	// Keep all three completions inside the rolling reflection window.
+	today := time.Now().UTC()
 	for index, name := range []string{"Alpha", "Beta", "Gamma"} {
 		project := assistantProject(t, store, name)
 		project.FolderSlug = name
-		now := time.Date(2026, time.January, index+1, 10, 0, 0, 0, time.UTC)
+		now := today.AddDate(0, 0, index-3)
 		project.Tasks = []Task{{
 			ID: "accepted-" + name, WorkspaceID: project.ID, Description: "Prepare a concise preflight checklist",
 			Status: TaskStatusCompleted, Result: "The user kept the checklist to three items.", CreatedAt: now, CompletedAt: &now,

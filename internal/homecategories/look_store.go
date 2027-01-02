@@ -2,6 +2,7 @@ package homecategories
 
 import (
 	"context"
+	"crypto/rand"
 	"path/filepath"
 	"slices"
 
@@ -11,6 +12,7 @@ import (
 // These fields are private to Document, outside the review, sharing,
 // refinement, and grouping Undo. No read permissions are persisted.
 type SavedLook struct {
+	Epoch    string `json:",omitempty"`
 	Snapshot Look
 	Members  []Folder
 	Excluded []Location
@@ -40,7 +42,7 @@ func (d *Document) RememberLook(b Boundary, l Look) {
 	if d.Looks == nil {
 		d.Looks = make(map[string]SavedLook)
 	}
-	d.Looks[b.Category] = SavedLook{l, d.Review.members(b.Category), b.Excluded}
+	d.Looks[b.Category] = SavedLook{Epoch: rand.Text(), Snapshot: l, Members: d.Review.members(b.Category), Excluded: b.Excluded}
 }
 
 func (d *Document) Dismiss(name, id string) error {

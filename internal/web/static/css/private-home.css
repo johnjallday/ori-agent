@@ -1196,7 +1196,7 @@
   }
 }
 
-.pv-sheet.home-categories {
+.pv-sheet:is(.home-categories, .idea-dialog) {
   width: min(42rem, 94vw);
   max-height: 92dvh;
   font-family: var(--pv-sans);
@@ -1205,13 +1205,13 @@
   padding: clamp(14px, 3vw, 26px);
   overflow: hidden;
 }
-.pv-sheet.home-categories[open] {
+.pv-sheet:is(.home-categories, .idea-dialog)[open] {
   display: grid;
   grid-template-areas: "label close" "heading heading" "body body" "error error" "actions actions";
   grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto auto minmax(0, 1fr) auto auto;
 }
-.pv-sheet.home-categories .pv-eyebrow {
+.pv-sheet:is(.home-categories, .idea-dialog) .pv-eyebrow {
   grid-area: label;
   align-self: center;
   margin: 0;
@@ -1226,7 +1226,7 @@
   text-transform: none;
   margin: 0 0.4rem 0 0;
 }
-.home-categories .pv-close {
+:is(.home-categories, .idea-dialog) .pv-close {
   grid-area: close;
   border: none;
   padding: 6px;
@@ -1234,15 +1234,15 @@
   justify-content: center;
   color: var(--pv-sub);
 }
-.home-categories .pv-close:hover {
+:is(.home-categories, .idea-dialog) .pv-close:hover {
   background: var(--pv-mild);
 }
-.pv-sheet.home-categories h2 {
+.pv-sheet:is(.home-categories, .idea-dialog) h2 {
   grid-area: heading;
   margin: 4px 0 6px;
   font-size: clamp(1.5rem, 4vw, 2rem);
 }
-.home-categories .pv-body {
+:is(.home-categories, .idea-dialog) .pv-body {
   grid-area: body;
   overflow: auto;
   overscroll-behavior: contain;
@@ -1258,12 +1258,12 @@
 .home-categories .pv-body > p:first-child {
   margin-bottom: 1rem;
 }
-.home-categories .pv-error {
+:is(.home-categories, .idea-dialog) .pv-error {
   grid-area: error;
   margin-top: 0.65rem;
   font-size: 0.84rem;
 }
-.home-categories .pv-actions {
+:is(.home-categories, .idea-dialog) .pv-actions {
   grid-area: actions;
   border-top: 1px solid var(--pv-rule);
   justify-content: flex-end;
@@ -1271,6 +1271,7 @@
   padding-top: 0.85rem;
 }
 .home-categories .pv-actions button:first-child:not(:last-child),
+.home-categories .hc-guide + button,
 .home-categories .hc-idea-undo + button {
   margin-right: auto;
 }
@@ -1869,6 +1870,18 @@
   display: grid;
   gap: 0.4rem;
   overflow-wrap: anywhere;
+}
+
+.home-categories .pv-actions > .hc-guide {
+  flex: 1 0 100%;
+  gap: 0.2rem;
+  margin: 0;
+}
+/* Keep the disclosure with Explore, even with a long list of folders.
+   On short screens the sheet can scroll to keep the picker reachable. */
+.pv-sheet.home-categories[open]:has(.pv-actions > .hc-guide) {
+  grid-template-rows: auto auto minmax(min(10rem, 32dvh), 1fr) auto auto;
+  overflow-y: auto;
 }
 
 /* The Assistant’s review stays in the Categories sheet. */

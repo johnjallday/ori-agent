@@ -7,6 +7,20 @@ function localPreview(category, answer) {
   switch (category.toLowerCase().trim().replace(/\s+/g, ' ')) {
     case 'music':
     case 'music production':
+      if (answer === 'No')
+        return template(
+          'Organize past projects',
+          'Choose what to keep handy for each project.',
+          'Archive status',
+          ['Keep handy', 'Revisit later', 'Archived']
+        );
+      if (answer === 'Yes' || answer === 'Some of them')
+        return template(
+          'Track your recording projects',
+          'Choose where each project stands.',
+          'Stage',
+          ['Recording', 'Mixing', 'On hold', 'Released']
+        );
       if (answer === 'My own music')
         return template('Track your songs', 'Choose a stage for each recording.', 'Song stage', [
           'Recording',
@@ -75,9 +89,9 @@ function localPreview(category, answer) {
   }
 }
 
-// Use the counts already shown for sharing. Older reviews can have a marker
-// without a count. Keep its name and leave the raw evidence in Details.
-function summary(row) {
+// Older reviews can have a marker without a count. Never infer a count
+// from the number of folders.
+function findingStats(row) {
   const reasons = row.reasons || [];
   const counts = new Map();
   for (const reason of reasons) {
@@ -86,12 +100,18 @@ function summary(row) {
   for (const reason of reasons) {
     const marker = reason.match(/^(.+) \(\*(\.\w+)\)$/);
     if (!marker) continue;
-    const n = counts.get(marker[2]);
-    return n ? n + ' ' + marker[1] + (n === 1 ? '' : 's') : marker[1];
+    return { label: marker[1], total: counts.get(marker[2]) };
   }
+  return { counts };
+}
+
+const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
+
+function findingSummary(row) {
+  const { label, total, counts } = findingStats(row);
+  if (label) return total ? count(total, label) : label;
   if (row.main) return 'Verified linked checkout';
   if (row.git) return row.git === 'directory' ? 'Git repository' : 'Possible linked checkout';
-  const count = (n, label) => n + ' ' + label + (n === 1 ? '' : 's');
   const audio = ['.wav', '.mp3', '.m4a', '.aiff', '.aif', '.flac', '.ogg'].reduce(
     (n, type) => n + (counts.get(type) || 0),
     0
@@ -104,14 +124,32 @@ function summary(row) {
   );
 }
 
+// Ground the question in the host's counts for the cited projects. A parent
+// can be named only if it was itself part of the shared outline.
+export function questionContext(matches, shared, nameOf) {
+  const stats = matches.map(findingStats);
+  if (stats.every(item => item.total && item.label === stats[0].label)) {
+    const total = stats.reduce((n, item) => n + item.total, 0);
+    const parent = row => row.path.slice(0, -nameOf(row).length - 1);
+    const container = shared.find(row => row.path === parent(matches[0]));
+    const where =
+      container && matches.every(row => parent(row) === container.path)
+        ? ' in ' + nameOf(container)
+        : '';
+    return 'I found ' + count(total, stats[0].label) + where + '.';
+  }
+  const examples = matches.slice(0, 3).map(row => nameOf(row) + ' · ' + findingSummary(row));
+  if (matches.length > 3) examples.push('and ' + (matches.length - 3) + ' more');
+  return examples.join('  •  ');
+}
+
 // The proposal is a temporary view over cited local rows. Its only editable
 // values are local selections. Model text is never markup, a URL or a command.
 export function showGuideReview({
   category,
   step,
   look,
-  selected,
-  examined,
+  shared,
   answer,
   revise,
   portrait,
@@ -143,14 +181,16 @@ export function showGuideReview({
   function results() {
     screen(category, '', 'Your Assistant’s review');
     const found = section('What I found');
-    found.firstChild.append(node('small', examined + ' of ' + selected + ' reviewed'));
+    found.firstChild.append(
+      node('small', shared + (shared === 1 ? ' folder shared' : ' folders shared'))
+    );
     for (const row of rows) {
       const item = node('details', '', 'hc-source');
       const caption = node('summary');
       caption.append(
         icon('folder'),
         node('strong', nameOf(row)),
-        node('small', summary(row)),
+        node('small', findingSummary(row)),
         icon('down')
       );
       item.append(caption, node('small', details(row)), node('small', row.path, 'hc-full-path'));
@@ -158,7 +198,7 @@ export function showGuideReview({
     }
     if (!rows.length)
       found.append(node('p', 'I couldn’t identify a clear match in the folders I checked.'));
-    if (look.omitted)
+    if (look.omitted || shared !== look.rows.length)
       found.append(
         node(
           'small',
@@ -221,7 +261,7 @@ export function showGuideReview({
     for (const row of rows) {
       const label = node('label', '', 'hc-preview-row');
       const caption = node('span');
-      caption.append(node('strong', nameOf(row)), node('small', summary(row)));
+      caption.append(node('strong', nameOf(row)), node('small', findingSummary(row)));
       const menu = node('select');
       menu.setAttribute('aria-label', nameOf(row) + ' · ' + proposal.field);
       for (const value of ['', ...proposal.choices]) {

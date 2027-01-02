@@ -236,7 +236,7 @@ test('Home Categories discovers editable labels first and matches folders only o
     await places.click();
     const design = drawer.locator('[data-category="Design"]');
     await expect(design).toBeInViewport();
-    await expect(design.locator('small')).toHaveText('0 folders');
+    await expect(design.locator('small')).toHaveText('0 findings');
     await expect(drawer.locator('[data-category="Archives"]')).toHaveCount(0);
     await page.screenshot({
       path: join('tasks/evidence-home-categories', '58-places-narrow.png'),

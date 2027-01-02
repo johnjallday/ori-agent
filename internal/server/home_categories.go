@@ -37,6 +37,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Idea        ideaRequest                 `json:"idea"`
 		Look        lookRequest                 `json:"look"`
 		Choices     *homecategories.Choices     `json:"choices"`
 		HQ          string                      `json:"hq"`
@@ -81,6 +82,10 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		orihttp.InternalError(w, "Couldn’t read your categories. Try again.")
 		return
 	}
+	if req.Action == "ideas" {
+		s.categoryIdeas(w, r, store, scope, binding, d, req.Revision, req.Idea)
+		return
+	}
 	if req.Action == "open" || req.Action == "navigation" {
 		if current, _, err := s.Storage.PersonalAssistant.ActiveLocalIdentity(ctx, owner); err != nil || current != binding {
 			orihttp.Forbidden(w, "Reopen Categories with your active Assistant.")
@@ -90,8 +95,9 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			// Places is visible across pages. Keep paths, sharing decisions
 			// and scan details inside the explicitly opened review.
 			type entry struct {
-				Name  string `json:"name"`
-				Count int    `json:"count"`
+				Name     string `json:"name"`
+				Count    int    `json:"count"`
+				Findings int    `json:"findings"`
 			}
 			counts := make(map[string]int)
 			for _, f := range d.Review.Folders {
@@ -99,7 +105,9 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			items := make([]entry, 0, len(d.Review.Categories))
 			for _, name := range d.Review.Categories {
-				items = append(items, entry{Name: name, Count: counts[name]})
+				// Use the same saved evidence as the Findings sheet without
+				// scanning, contacting a model or opening a directory in Places.
+				items = append(items, entry{Name: name, Count: counts[name], Findings: len(d.VisibleLook(name).Matches())})
 			}
 			orihttp.Success(w, map[string]any{"categories": items})
 		} else {
@@ -112,8 +120,8 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
-	case "look-guide-preview", "look-guide":
-		s.categoryGuide(w, r, store, scope, lookTarget{binding, d.Review.Revision, req.Look.Category}, req.Action, req.Review, req.Look)
+	case "look-guide":
+		s.categoryGuide(w, r, store, scope, lookTarget{binding, d.Review.Revision, req.Look.Category}, req.Review, req.Look)
 		return
 	case "look-open", "look-browse", "look-start", "look-dismiss", "look-forget":
 		s.categoryLook(w, r, store, scope, binding, d, req.Action, req.Look)

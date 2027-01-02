@@ -7,13 +7,11 @@ import (
 	"strings"
 )
 
-const GuideLimit = 40
-
 // GuideChoices returns indices in VisibleLook, never paths or directory IDs.
-// Preview and execution use the same filter, including for old snapshots.
+// Keep the same eligibility rules for new scans and saved findings.
 func (l Look) GuideChoices(category string) []int {
 	var choices []int
-	if !plainLabel(category, 60) {
+	if !plainLabel(category, 60) || len(l.Rows) > maxLookFolders {
 		return nil
 	}
 	for i, row := range l.Rows {
@@ -26,17 +24,14 @@ func (l Look) GuideChoices(category string) []int {
 	return choices
 }
 
-// Guide is held by the host between turns. Only the initial approval can set
-// the selection. The model sees 1-based numbers scoped to this approval.
+// Guide keeps the same numbering across a review and its optional answer.
+// Only the host can derive this selection, from the rechecked local findings.
 type Guide struct {
 	selection []int
-	inspected []int
 	question  []int
 	comparing bool
 	focus     *GuideFocus
-	revising  bool
 	answer    string
-	rounds    int
 }
 
 type GuideStep struct {
@@ -56,6 +51,9 @@ type GuideFocus struct {
 func focusFor(category string) *GuideFocus {
 	switch categoryKind(category) {
 	case "music":
+		if strings.EqualFold(strings.Join(strings.Fields(category), " "), "Music Production") {
+			return &GuideFocus{"Are you currently working on these projects?", []string{"Yes", "Some of them", "No"}}
+		}
 		return &GuideFocus{"Are you recording your own music or working on client projects?", []string{"My own music", "Client work", "A mix of both"}}
 	case "video":
 		return &GuideFocus{"Are you producing a recurring series?", []string{"Yes, one series", "Separate productions", "A mix of both"}}
@@ -97,14 +95,13 @@ func (p GuidePreview) valid() bool {
 	return true
 }
 
-// A changed answer authorizes a single new synthesis, never another inspection.
+// A changed answer authorizes a single new synthesis over the same evidence.
 // Inclusion decisions require fresh sharing to bring an excluded folder back.
 func (g Guide) Revision() (Guide, bool) {
 	if g.answer == "" || (!g.comparing && g.focus == nil) {
 		return Guide{}, false
 	}
 	g.answer = ""
-	g.revising = true
 	return g, true
 }
 
@@ -119,39 +116,24 @@ type guideDetails struct {
 }
 
 type guideFolder struct {
-	Number  int           `json:"number"`
-	Name    string        `json:"name"`
-	Details *guideDetails `json:"details,omitempty"`
+	Number  int          `json:"number"`
+	Name    string       `json:"name"`
+	Parent  int          `json:"parent,omitempty"`
+	Details guideDetails `json:"details"`
 }
 
 func (g Guide) allowed(n int) bool {
-	return n > 0 && n <= len(g.selection) && (!g.revising || slices.Contains(g.inspected, n)) &&
-		(g.answer != "exclude" || !slices.Contains(g.question, n))
+	return n > 0 && n <= len(g.selection) && (g.answer != "exclude" || !slices.Contains(g.question, n))
 }
 
-func (g Guide) canInspect() bool {
-	if g.revising || g.rounds >= 2 {
-		return false
-	}
-	for i := range g.selection {
-		if g.allowed(i+1) && !slices.Contains(g.inspected, i+1) {
-			return true
-		}
-	}
-	return false
-}
-
-// Payload exposes only names until the Assistant requests a bounded subset of
-// the previewed details. Never marshal a Finding or an entire Look to a model.
-func (g *Guide) Payload(category string, l Look, selection []int, answer string) (string, error) {
-	if len(g.selection) == 0 {
-		if len(selection) == 0 || len(selection) > GuideLimit {
-			return "", ErrEdit
-		}
-		g.selection = slices.Clone(selection)
-	} else if len(selection) != 0 {
+// Payload sends a bounded directory outline. Never marshal a Finding or a Look:
+// paths, local identities, gaps and pointer contents belong on this device.
+func (g *Guide) Payload(category string, l Look, answer string) (string, error) {
+	options := l.GuideChoices(category)
+	if len(options) == 0 || (len(g.selection) != 0 && !slices.Equal(g.selection, options)) {
 		return "", ErrEdit
 	}
+	g.selection = options
 	if len(g.question) > 0 && g.answer == "" {
 		valid := answer == "include" || answer == "exclude"
 		if g.comparing {
@@ -169,40 +151,38 @@ func (g *Guide) Payload(category string, l Look, selection []int, answer string)
 	input := struct {
 		Category string        `json:"category"`
 		Folders  []guideFolder `json:"folders"`
-		Inspect  bool          `json:"canInspect"`
 		Ask      bool          `json:"canAsk"`
 		Question []int         `json:"askedAbout,omitempty"`
 		Answer   string        `json:"answer,omitempty"`
 		Focus    *GuideFocus   `json:"focus,omitempty"`
-	}{Category: category, Inspect: g.canInspect(), Ask: g.rounds > 0 && len(g.question) == 0, Question: g.question, Answer: g.answer}
+	}{Category: category, Ask: len(g.question) == 0, Question: g.question, Answer: g.answer}
 	if input.Ask {
 		g.focus = focusFor(category)
 	}
 	input.Focus = g.focus
-	options := l.GuideChoices(category)
-	for i, index := range g.selection {
-		if !slices.Contains(options, index) || slices.Contains(g.selection[:i], index) {
-			return "", ErrEdit
+	// Number only visible relationships. Never expose a skipped parent or a
+	// linked checkout that was left out of this turn.
+	byPath := make(map[string]int, len(options))
+	byID := make(map[string]int, len(options))
+	for i, index := range options {
+		if g.allowed(i + 1) {
+			row := l.Rows[index]
+			byPath[row.Path] = i + 1
+			byID[row.ID] = i + 1
 		}
 	}
-	for i, index := range g.selection {
+	for i, index := range options {
 		if !g.allowed(i + 1) {
 			continue
 		}
 		row := l.Rows[index]
-		folder := guideFolder{Number: i + 1, Name: filepath.Base(row.Path)}
-		if slices.Contains(g.inspected, i+1) {
-			detail := &guideDetails{Files: row.Files, Folders: row.Folders, Clues: row.Reasons, Git: row.Git}
-			if row.Main != "" {
-				for j, pos := range g.selection {
-					if g.allowed(j+1) && l.Rows[pos].ID == row.Main {
-						detail.LinkedTo = j + 1
-					}
-				}
-			}
-			folder.Details = detail
+		detail := guideDetails{Files: row.Files, Folders: row.Folders, Clues: row.Reasons, Git: row.Git}
+		if row.Main != "" {
+			detail.LinkedTo = byID[row.Main]
 		}
-		input.Folders = append(input.Folders, folder)
+		input.Folders = append(input.Folders, guideFolder{
+			Number: i + 1, Name: filepath.Base(row.Path), Parent: byPath[filepath.Dir(row.Path)], Details: detail,
+		})
 	}
 	if len(input.Folders) == 0 {
 		return "", ErrEdit
@@ -211,8 +191,8 @@ func (g *Guide) Payload(category string, l Look, selection []int, answer string)
 	return string(data), err
 }
 
-// Advance only accepts inspection, one clarification, and a result. Neither an answer
-// nor an inspection can expand the approval. The UI gets local row indices.
+// Advance accepts one optional clarification and a result. The UI gets local
+// row indices, never unverified references from the model.
 func (g *Guide) Advance(content string) (GuideStep, error) {
 	var step GuideStep
 	if decodeReply(content, 4096, &step) != nil || len(step.Folders) > 12 {
@@ -232,20 +212,10 @@ func (g *Guide) Advance(content string) (GuideStep, error) {
 		if !g.allowed(n) || slices.Contains(step.Folders[:i], n) {
 			return GuideStep{}, errReply
 		}
-		seen := slices.Contains(g.inspected, n)
-		if step.Action == "inspect" && seen || (step.Action == "finish" || step.Action == "compare" || step.Action == "focus") && !seen {
-			return GuideStep{}, errReply
-		}
 	}
 	switch step.Action {
-	case "inspect":
-		if !g.canInspect() || len(step.Folders) == 0 {
-			return GuideStep{}, errReply
-		}
-		g.rounds++
-		g.inspected = append(g.inspected, step.Folders...)
 	case "ask", "compare", "focus":
-		if g.rounds == 0 || len(g.question) > 0 || len(step.Folders) == 0 {
+		if len(g.question) > 0 || len(step.Folders) == 0 {
 			return GuideStep{}, errReply
 		}
 		if step.Action == "compare" && len(step.Folders) < 2 {
@@ -260,7 +230,7 @@ func (g *Guide) Advance(content string) (GuideStep, error) {
 		g.comparing = step.Action == "compare"
 		g.question = slices.Clone(step.Folders)
 	case "finish":
-		if g.rounds == 0 {
+		if len(g.selection) == 0 {
 			return GuideStep{}, errReply
 		}
 	default:

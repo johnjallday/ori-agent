@@ -64,17 +64,43 @@ test('saved categories sit between places and workspaces, including escaped empt
   const tree = [ordinary, { id: 'docs', navigation_kind: 'documents', name: 'Documents' }];
   assert.doesNotMatch(destinationHTML(tree), /data-categor/);
   const categories = [
-    { name: '"Live" & <shows>', count: 0 },
-    { name: 'Tax', count: 1 }
+    { name: '"Live" & <shows>', count: 1, findings: 0 },
+    { name: 'Tax', count: 0, findings: 1 }
   ];
   const html = destinationHTML(tree, '', new Map(), categories);
   assert.match(html, /Everyday folders[\s\S]*data-categories-toggle[\s\S]*Workspaces/);
   assert.match(html, /data-category="&quot;Live&quot; &amp; &lt;shows&gt;"/);
   assert.doesNotMatch(html, /<shows>|data-destination="Tax"|href="[^"]*Tax/);
-  assert.match(html, /0<span class="visually-hidden"> folders/);
-  assert.match(html, /1<span class="visually-hidden"> folder</);
+  assert.match(html, /0<span class="visually-hidden"> findings/);
+  assert.match(html, /1<span class="visually-hidden"> finding</);
   assert.match(
     destinationHTML(tree, '', new Map(), categories, false),
     /data-categories-toggle aria-expanded="false"[\s\S]*<ul hidden>/
   );
+});
+
+test('category badge counts findings while the shortcuts distinguish connections and ideas', () => {
+  const name = 'Music & <mix>';
+  const items = [{ name, count: 1, findings: 3 }];
+  const html = expanded => destinationHTML([], '', new Map(), items, true, expanded);
+  assert.doesNotMatch(html(), /data-category-ideas/);
+  const opened = html(new Map([[name, { ideas: 4, saved: 1 }]]));
+  for (const key of ['findings', 'folders', 'ideas', 'saved'])
+    assert.ok(opened.includes('data-category-' + key + '="Music &amp; &lt;mix&gt;"'));
+  assert.match(opened, /title="3 saved findings">3/);
+  assert.match(opened, /Findings<\/span><small>3/);
+  assert.match(opened, /Connected folders<\/span><small>1/);
+  assert.match(opened, /Ideas<\/span><small>4/);
+  assert.match(opened, /Saved ideas<\/span><small>1/);
+  assert.doesNotMatch(opened, /<mix>/);
+  assert.doesNotMatch(html(new Map([[name, null]])), /Saved ideas<\/span><small>/);
+});
+
+test('Places without an Assistant drawer keeps folder shortcuts and omits Ideas', () => {
+  const entries = [{ name: 'Software', count: 1, findings: 2 }];
+  const expanded = new Map([['Software', null]]);
+  const html = destinationHTML([], '', new Map(), entries, true, expanded, false);
+  assert.match(html, /data-category-findings/);
+  assert.match(html, /data-category-folders/);
+  assert.doesNotMatch(html, /data-category-(ideas|saved)/);
 });

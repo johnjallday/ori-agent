@@ -173,6 +173,7 @@ test('Ideas after hiring are editable and never perform work on selection', asyn
     await draft.fill('Only look at PDFs');
     await ideas.getByText('What was I working on?').click();
     await ideas.getByText('Keep mine').click();
+    await expect(ideas.getByText('Choose a goal for this visit')).toBeVisible();
     await expect(draft).toHaveValue('Only look at PDFs');
     await ideas.getByText('What was I working on?').click();
     await ideas.getByText('Replace draft').click();

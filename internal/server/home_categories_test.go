@@ -30,8 +30,8 @@ func TestHomeCategoriesNavigationOnlyListsSavedNamesAndCounts(t *testing.T) {
 	scan := localMemoryPost(t, f, path, map[string]any{"hq": f.hqID, "action": "scan", "roots": []string{"documents"}}, 200)
 	localMemoryPost(t, f, path, map[string]any{"hq": f.hqID, "action": "add-categories", "revision": scan["revision"], "labels": []string{"Design"}}, 200)
 	check([]any{
-		map[string]any{"name": "Design", "count": float64(0)},
-		map[string]any{"name": "Tax", "count": float64(1)},
+		map[string]any{"name": "Design", "count": float64(0), "findings": float64(0)},
+		map[string]any{"name": "Tax", "count": float64(1), "findings": float64(0)},
 	})
 	if code, _ := f.call(t, http.MethodPost, path, nav); code != 403 {
 		t.Fatal("nonlocal navigation request accepted", code)

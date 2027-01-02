@@ -10,6 +10,13 @@ export async function categoryRequest(hq, action, data, signal) {
     body: JSON.stringify({ hq, action, ...data })
   });
   const result = await response.json().catch(() => null);
+  // A shelf read or rejected card can prune a saved finding while rechecking
+  // a project. Refresh Places without closing the active Ideas card.
+  if (
+    action === 'ideas' &&
+    (result?.findings_changed || (data?.idea?.id && (data.idea.decision || !response.ok)))
+  )
+    document.dispatchEvent(new CustomEvent('category-ideas:changed', { detail: { hq } }));
   if (!response.ok || !result)
     throw Error(
       result?.error?.message ||
@@ -17,6 +24,23 @@ export async function categoryRequest(hq, action, data, signal) {
         result?.error ||
         'Couldn’t check Categories. Reopen to try again.'
     );
+  if (
+    [
+      'scan',
+      'scan-discover',
+      'share',
+      'apply',
+      'add-categories',
+      'edit',
+      'look-start',
+      'look-dismiss',
+      'look-forget'
+    ].includes(action) ||
+    (action === 'look-open' && result.look_revision !== data.revision)
+  ) {
+    invalidateIdeas();
+    document.dispatchEvent(new CustomEvent('home-categories:changed', { detail: { hq } }));
+  }
   return result;
 }
 
@@ -93,10 +117,15 @@ export function categoryPlaces(update) {
   document.addEventListener('personal-assistant:status', event => {
     const previousID = assistant?.assistant_id;
     assistant = event.detail?.personalAssistant || {};
-    sync(previousID && previousID !== assistant.assistant_id);
+    sync(previousID !== assistant.assistant_id);
   });
-  document.addEventListener('home-categories:changed', event => {
+  const changed = event => {
     if (event.detail?.hq === hq) void load();
+  };
+  document.addEventListener('home-categories:changed', changed);
+  document.addEventListener('category-ideas:changed', changed);
+  ideasChannel()?.addEventListener('message', () => {
+    if (!document.hidden) void load();
   });
   window.addEventListener('pagehide', () => {
     pending?.abort();
@@ -109,4 +138,15 @@ export function categoryPlaces(update) {
     treeHQ = tree?.find(personalHQ)?.id;
     sync();
   };
+}
+
+let channel;
+export function ideasChannel() {
+  if (typeof window === 'undefined' || !window.BroadcastChannel) return null;
+  channel ??= new BroadcastChannel('ori.ideas.changed');
+  return channel;
+}
+
+export function invalidateIdeas() {
+  ideasChannel()?.postMessage(true);
 }

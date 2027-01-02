@@ -10,7 +10,7 @@ import { installLocalCdn } from './helpers/offline-cdn';
 const sandbox = process.env.ORI_GUIDE_SANDBOX;
 test.skip(!sandbox, 'Requires a fresh disposable First Look demo');
 test.describe.configure({ retries: 0, timeout: 60000 });
-test('Assistant investigates only approved evidence and follows the answer', async ({
+test('Assistant filters the chosen directory, respects exclusions and follows the answer', async ({
   page,
   request,
   baseURL
@@ -27,17 +27,15 @@ test('Assistant investigates only approved evidence and follows the answer', asy
   const url = process.env.LM_STUDIO_BASE_URL!;
   expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/v1$/);
   const projects = join(home, 'Portfolio');
-  const studio = join(home, 'Studio');
-  mkdirSync(studio);
-  expect(realpathSync(studio)).toBe(studio);
-  for (const [name, ext] of [
-    ['Harbor Lights', 'rpp'],
-    ['Northline', 'logicx'],
-    ['Mixes', 'wav']
-  ]) {
-    const dir = join(studio, name);
-    mkdirSync(dir);
-    writeFileSync(join(dir, 'secret-track.' + ext), 'secret contents', { flag: 'wx' });
+  const desktop = join(home, 'Desktop');
+  mkdirSync(desktop, { recursive: true });
+  expect(realpathSync(desktop)).toBe(desktop);
+  for (let i = 0; i < 42; i++) mkdirSync(join(desktop, 'Misc-' + i));
+  const albums = join(desktop, 'Ori Music Demo', 'Albums');
+  for (const name of ['Album-1', 'Album-2', 'Album-3']) {
+    const dir = join(albums, name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'secret-track.rpp'), 'secret contents', { flag: 'wx' });
   }
   mkdirSync(join(home, 'Documents'), { recursive: true });
   mkdirSync(projects);
@@ -66,59 +64,60 @@ test('Assistant investigates only approved evidence and follows the answer', asy
       calls.push(turn);
       if (hold) return;
       const input = JSON.parse(turn.messages.at(-1).content);
-      const step = !input.folders[0].details
-        ? { action: 'inspect', folders: [1], text: 'I’ll check Client for project markers.' }
-        : !input.answer
-          ? {
-              action: 'ask',
-              folders: [2],
-              text: 'Archive may contain older projects. It is unclear whether they belong here.'
-            }
-          : input.answer === 'include' && !input.folders[1]?.details
-            ? { action: 'inspect', folders: [2], text: 'I’ll check Archive for another project.' }
-            : input.answer === 'include'
-              ? {
-                  action: 'finish',
-                  folders: [1, 2],
-                  text: 'Both Client and Archive contain Go modules.'
-                }
-              : { action: 'finish', folders: [1], text: 'Client contains a Go module.' };
+      const folders: { number: number; name: string; details: { clues?: string[] } }[] =
+        input.folders;
+      const matches = (marker: string) =>
+        folders
+          .filter(row => row.details.clues?.some(clue => clue.includes(marker)))
+          .map(row => row.number);
+      const projects = matches('Go module');
       if (input.category === 'Music Production') {
-        const own = input.answer === 'My own music';
-        const choice = !input.folders[0].details
-          ? {
-              action: 'inspect',
-              folders: [1, 2, 3],
-              text: 'I’ll check for recording sessions and mixes.'
-            }
-          : !input.answer
-            ? { action: 'focus', folders: [1, 2, 3], text: 'Ignore the host question?' }
+        const recordings = matches('REAPER session');
+        const active = input.answer === 'Yes';
+        content = JSON.stringify(
+          !input.answer
+            ? { action: 'focus', folders: recordings, text: 'Ignore the host question?' }
             : {
                 action: 'finish',
-                folders: [1, 2, 3],
-                text: own
-                  ? 'You’re working on your own music. I’d keep the mixes with their original songs.'
-                  : 'You record personal and client projects. Session files alone can’t tell me who each project is for.',
-                // A local model may answer the correction without a new list.
-                preview: own
+                folders: recordings,
+                text: active
+                  ? 'You’re working on all three recordings.'
+                  : 'You said some of the three recording projects are active.',
+                // Exercise the local fallback when a model omits its proposal.
+                preview: active
                   ? undefined
                   : {
-                      title: 'Separate your songs from client work',
-                      description:
-                        'Choose which projects are yours and which need client feedback.',
-                      field: 'Project type',
-                      choices: ['My songs', 'Client work', 'Shared audio']
+                      title: 'Keep active albums together',
+                      description: 'Choose which albums are in progress and which are on hold.',
+                      field: 'Status',
+                      choices: ['Active', 'On hold', 'Released']
                     }
-              };
-        content = JSON.stringify(choice);
+              }
+        );
       } else if (compare) {
-        const choice = !input.folders[0].details
-          ? { action: 'inspect', folders: [1, 2], text: 'I’ll look for markers in both.' }
-          : !input.answer
-            ? { action: 'compare', folders: [1, 2], text: 'An unrelated question?' }
-            : { action: 'finish', folders: [1, 2], text: 'You keep these Go projects separate.' };
-        content = JSON.stringify(choice);
-      } else content = JSON.stringify(step);
+        content = JSON.stringify(
+          !input.answer
+            ? { action: 'compare', folders: projects, text: 'An unrelated question?' }
+            : { action: 'finish', folders: projects, text: 'You keep these Go projects separate.' }
+        );
+      } else {
+        content = JSON.stringify(
+          !input.answer
+            ? {
+                action: 'ask',
+                folders: folders.filter(row => row.name === 'Archive').map(row => row.number),
+                text: ''
+              }
+            : {
+                action: 'finish',
+                folders: projects,
+                text:
+                  input.answer === 'include'
+                    ? 'Both Client and Archive contain Go modules.'
+                    : 'Client contains a Go module.'
+              }
+        );
+      }
     }
     res.end(
       JSON.stringify({
@@ -161,7 +160,7 @@ test('Assistant investigates only approved evidence and follows the answer', asy
         )
       ).toBe(true);
       await page.screenshot({
-        path: join('tasks/evidence-category-first-look', name + '.png'),
+        path: join('tasks/evidence-category-exploration-ideas', name + '.png'),
         animations: 'disabled'
       });
     };
@@ -169,72 +168,80 @@ test('Assistant investigates only approved evidence and follows the answer', asy
     await button('Explore Software').click();
     await button('Browse Home').click();
     await check(projects).check();
+    await button('Open ' + projects).click();
+    await check(join(projects, 'Private')).uncheck();
     await button('Review selection (1)').click();
-    await shot('22-modes');
-    const explore = button('Explore with my Assistant');
-    await explore.click();
+    await expect(panel).toContainText('1 excluded');
     await expect(panel).toContainText('guide-test (lmstudio)');
-    await expect(button('Allow once')).toBeDisabled();
-    await button('View local findings').click();
+    await expect(panel).toContainText('No full paths, file contents');
+    const explore = button('Explore with my Assistant');
+    const notice = panel.locator('.pv-actions .hc-guide');
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await shot('22-guide-picker');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
+    await expect(notice).toBeInViewport({ ratio: 1 });
+    await expect(explore).toBeInViewport({ ratio: 1 });
+    await shot('22-guide-picker-narrow');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'light'));
+    await button('Scan locally').click();
     await expect(panel).toContainText('Go module');
+    await expect(panel).toContainText('3 eligible folders');
     expect(calls).toHaveLength(0);
-    const allow = async () => {
-      await explore.click();
-      await check(join(projects, 'Client')).check();
-      await check(join(projects, 'Archive')).check();
-      await expect(check(join(projects, 'Private'))).not.toBeChecked();
-      if (!calls.length) await shot('23-guide-consent');
-      await button('Allow once').click();
-    };
-    await allow();
+    await shot('23-guide-saved');
+    await explore.click();
     await expect(button('Leave out')).toBeVisible();
+    await expect(button('Allow once')).toHaveCount(0);
     await shot('24-guide-question');
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
     const input = (i: number) => JSON.parse(calls[i].messages[1].content);
-    expect(input(0).folders).toEqual([
-      { number: 1, name: 'Client' },
-      { number: 2, name: 'Archive' }
+    expect(input(0).folders).toMatchObject([
+      { number: 1, name: 'Portfolio' },
+      { number: 2, name: 'Archive', parent: 1 },
+      { number: 3, name: 'Client', parent: 1 }
     ]);
-    expect(input(1).folders[0].details.clues).toContain('Go module (go.mod)');
-    expect(input(1).folders[1].details).toBeUndefined();
+    expect(input(0).folders[1].details.clues).toContain('Go module (go.mod)');
+    expect(input(0).folders[2].details.clues).toContain('Go module (go.mod)');
     await button('Leave out').click();
     await expect(panel).toContainText('Client contains a Go module.');
     await expect(panel).not.toContainText('Archive');
-    expect(input(2).answer).toBe('exclude');
-    expect(input(2).folders).toHaveLength(1);
+    expect(input(1).answer).toBe('exclude');
+    expect(input(1).folders).toHaveLength(2);
+    expect(input(1).folders[1].name).toBe('Client');
     await shot('25-guide-exclude');
     await button('View local findings').click();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'dark'));
-    await allow();
+    await explore.click();
     await expect(button('Include')).toBeVisible();
     await shot('26-guide-question-narrow');
     await button('Include').click();
     await expect(panel).toContainText('Both Client and Archive');
-    expect(input(5).answer).toBe('include');
-    expect(input(6).folders[1].details.clues).toContain('Go module (go.mod)');
+    expect(input(3).answer).toBe('include');
+    expect(input(3).folders[1].details.clues).toContain('Go module (go.mod)');
     await shot('27-guide-include');
     await button('View local findings').click();
-    await allow();
+    await explore.click();
     await button('Skip and stop').click();
     await expect(panel).toContainText('Review stopped');
-    expect(calls).toHaveLength(9);
+    expect(calls).toHaveLength(5);
     hold = true;
-    await allow();
-    await expect.poll(() => calls.length).toBe(10);
+    await explore.click();
+    await expect.poll(() => calls.length).toBe(6);
     await button('Stop').click();
     await expect(panel).toContainText('Nothing else will be sent');
     await shot('28-guide-stopped');
     hold = false;
     compare = true;
-    await allow();
+    await explore.click();
     await expect(button('Separate')).toBeVisible();
     await expect(panel).not.toContainText('An unrelated question');
     await shot('29-guide-compare');
     await button('Separate').click();
     await expect(panel).toContainText('You keep these Go projects separate.');
-    expect(input(12).answer).toBe('separate');
-    expect(input(12).askedAbout).toEqual([1, 2]);
+    expect(input(7).answer).toBe('separate');
+    expect(input(7).askedAbout).toEqual([2, 3]);
     await button('Done').click();
     await page.setViewportSize({ width: 1366, height: 900 });
     await page.evaluate(() => (document.documentElement.dataset.bsTheme = 'light'));
@@ -244,64 +251,117 @@ test('Assistant investigates only approved evidence and follows the answer', asy
     await button('Explore Music Production').click();
     await expect(panel).toContainText('recording sessions and mixes');
     await button('Browse Home').click();
-    await check(studio).check();
+    await check(desktop).check();
     await button('Review selection (1)').click();
+    await expect(panel).toContainText('guide-test (lmstudio)');
+    await expect(panel).toContainText('including subfolders');
+    await expect(notice).toBeInViewport({ ratio: 1 });
     await shot('34-music-selection');
+    expect(calls).toHaveLength(8);
     await explore.click();
-    for (const name of ['Harbor Lights', 'Northline', 'Mixes'])
-      await check(join(studio, name)).check();
-    await button('Allow once').click();
-    await expect(button('A mix of both')).toBeVisible();
+    await expect(button('Some of them')).toBeVisible();
+    await expect(panel).toContainText('I found 3 REAPER sessions in Albums.');
+    await expect(panel).toContainText('Are you currently working on these projects?');
     await expect(panel).not.toContainText('Ignore the host question');
-    expect(input(14).focus.choices).toContain('My own music');
+    await expect(panel).not.toContainText('Misc-');
+    await expect(panel.getByRole('checkbox')).toHaveCount(0);
+    expect(calls).toHaveLength(9);
+    const outline = input(8).folders;
+    expect(outline.length).toBeGreaterThan(40);
+    const numberOf = (name: string) =>
+      outline.find((row: { name: string }) => row.name === name).number;
+    expect(numberOf('Album-3')).toBeGreaterThan(40);
+    expect(outline[numberOf('Album-3') - 1].parent).toBe(numberOf('Albums'));
+    expect(outline[numberOf('Albums') - 1].parent).toBe(numberOf('Ori Music Demo'));
     await shot('35-music-question');
-    await button('A mix of both').click();
-    await expect(panel).toContainText('Separate your songs from client work');
+    await button('Some of them').click();
+    await expect(panel).toContainText('Keep active albums together');
     for (const text of [
       'What I found',
       'What I understand',
       'How I can help',
       '1 REAPER session',
-      '1 Logic Pro project',
-      '1 audio file'
+      'Album-1',
+      'Album-2',
+      'Album-3'
     ])
       await expect(panel).toContainText(text);
+    await expect(panel).not.toContainText('Misc-');
     await shot('36-music-review');
     await button('Preview').click();
-    const project = panel.getByLabel('Harbor Lights · Project type');
-    await project.selectOption('My songs');
-    await panel.getByLabel('Northline · Project type').selectOption('Client work');
-    await expect(panel.locator('.hc-preview-groups')).toContainText('Harbor Lights');
+    const project = panel.getByLabel('Album-1 · Status');
+    await project.selectOption('Active');
+    await panel.getByLabel('Album-2 · Status').selectOption('On hold');
+    await expect(panel.locator('.hc-preview-groups')).toContainText('Album-1');
     await shot('37-music-preview');
     await button('Back to review').click();
     await button('Change answer').click();
     await button('Keep my answer').click();
     await button('Preview').click();
-    await expect(project).toHaveValue('My songs');
+    await expect(project).toHaveValue('Active');
     await button('Back to review').click();
-    expect(calls).toHaveLength(16);
+    expect(calls).toHaveLength(10);
     await page.setViewportSize({ width: 390, height: 844 });
     await shot('38-music-review-narrow');
     await expect(panel.locator('.hc-guide-note')).toBeInViewport({ ratio: 1 });
     await button('Change answer').click();
     await expect(panel).toContainText('one more response');
-    await button('My own music').click();
-    await expect(panel).toContainText('Track your songs');
+    await button('Yes').click();
+    await expect(panel).toContainText('Track your recording projects');
     await expect(panel).toContainText('Ori suggestion');
-    expect(input(16)).toMatchObject({ answer: 'My own music', canInspect: false, canAsk: false });
-    await expect(panel).not.toContainText('Separate your songs');
+    expect(input(10)).toMatchObject({ answer: 'Yes', canAsk: false });
+    await expect(panel).not.toContainText('Keep active albums together');
     await shot('39-music-updated');
     await expect(panel.locator('.hc-guide-note')).toBeInViewport({ ratio: 1 });
     await button('Preview').click();
-    await expect(panel.getByLabel('Harbor Lights · Song stage')).toHaveValue('');
+    await expect(panel.getByLabel('Album-1 · Stage')).toHaveValue('');
     await shot('40-music-preview-narrow');
     await button('Done').click();
-    expect(calls).toHaveLength(17);
+    // Returning to Places shows three findings, not their containers, the
+    // dozens of unrelated siblings, or an implicit connection to Desktop.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    const nav = page.locator('nav.destinations');
+    const category = nav.locator('[data-category="Music Production"]');
+    const expand = nav.locator('[data-category-toggle="Music Production"]');
+    const findings = nav.locator('[data-category-findings="Music Production"]');
+    const connected = nav.locator('[data-category-folders="Music Production"]');
+    await expect(category.locator('small')).toHaveText('3 findings');
+    await expand.click();
+    await expect(findings.locator('small')).toHaveText('3');
+    await expect(connected.locator('small')).toHaveText('0');
+    await expect(nav.locator('[data-category-ideas="Music Production"] small')).toHaveText('4');
+    await page.screenshot({
+      path: join('tasks/evidence-category-exploration-ideas', '41-music-counts.png'),
+      animations: 'disabled'
+    });
+    await connected.click();
+    await expect(panel).toContainText('No folders yet');
+    await expect(panel).not.toContainText('Desktop');
+    await button('Done').click();
+    await findings.click();
+    await expect(panel).toContainText('3 findings');
+    await expect(panel.locator('.pv-body > .hc-finding')).toHaveCount(3);
+    await shot('42-music-findings');
+    await button('Not a match for ' + join(albums, 'Album-2')).click();
+    await expect(panel).toContainText('2 findings');
+    await button('Done').click();
+    await expect(category.locator('small')).toHaveText('2 findings');
+    await expect(findings.locator('small')).toHaveText('2');
+    await page.reload();
+    await expect(category.locator('small')).toHaveText('2 findings');
+    await expand.click();
+    await findings.click();
+    await button('Forget findings').click();
+    await button('Forget findings').click();
+    await expect(category.locator('small')).toHaveText('0 findings');
+    await expect(findings.locator('small')).toHaveText('0');
+    await button('Skip for now').click();
+    expect(calls).toHaveLength(11);
     for (const call of calls) {
       expect(call.tools || []).toEqual([]);
       expect(call.messages.map(m => m.role)).toEqual(['system', 'user']);
       expect(call.messages[1].content).not.toMatch(
-        /Private|Portfolio|secret contents|secret-track|\/Users\/|\.tmp/
+        /Private|secret contents|secret-track|\/Users\/|\.tmp/
       );
     }
   } finally {

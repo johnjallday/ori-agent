@@ -13,7 +13,7 @@ import (
 )
 
 type lookRequest struct {
-	Rows     []int    `json:"rows"`
+	Explore  string   `json:"explore"`
 	Answer   string   `json:"answer"`
 	Finding  string   `json:"finding"`
 	CheckGit bool     `json:"check_git"`
@@ -87,6 +87,8 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 	result := map[string]any{}
 	boundary.Category = req.Category
 	write := false
+	before := target
+	var explore string
 	var choices []homecategories.Location
 	switch action {
 	case "look-open":
@@ -117,6 +119,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		}
 		result["more"] = more
 	case "look-start":
+		explore = req.Explore
 		if len(req.Picks) > homecategories.MaxPicks || len(req.Exclude) > 500 {
 			orihttp.BadRequest(w, "Too many folder choices.")
 			return
@@ -178,8 +181,11 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 	}
 	if action != "look-browse" {
 		result["look_revision"] = target.revision
-		if look := d.VisibleLook(req.Category); look != nil {
+		look := d.VisibleLook(req.Category)
+		result["guide"] = s.offerGuide(ctx, before, target, look, explore)
+		if look != nil {
 			result["look"] = look
+			result["matches"] = look.Matches()
 			result["picked"] = s.lookChoices.offer(target, look.Roots)
 			result["excluded"] = s.lookChoices.offer(target, d.Looks[req.Category].Excluded)
 		}

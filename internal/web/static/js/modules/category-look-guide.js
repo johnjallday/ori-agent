@@ -1,5 +1,5 @@
 import { button, icon, node } from './personal-vault.js';
-import { showGuideReview } from './category-look-review.js';
+import { showGuideReview, questionContext } from './category-look-review.js';
 
 // One visit only. The host validates each numbered request and decides what
 // evidence may be returned. No assistant text is interpreted as an action.
@@ -12,14 +12,13 @@ export function guideLook({
   actions,
   load,
   folderInfo,
-  check,
+  guide,
   finish,
   local
 }) {
   const title = 'Explore ' + category;
-  let modelName, question, answer;
-  const selected = new Set();
-  const examined = new Set();
+  const { model: modelName, rows } = guide;
+  let question, answer;
   const nameOf = row => row.path.split(row.path.startsWith('/') ? '/' : '\\').at(-1);
   const details = row =>
     [
@@ -38,66 +37,6 @@ export function guideLook({
       .join(' · ');
   const localButton = () => button('View local findings', () => local());
   const stop = () => local('Review stopped. Nothing else will be sent.');
-
-  function preview({ model, review, rows, limit }) {
-    modelName = model;
-    screen(title, 'The local scan is saved. Choose what your Assistant may investigate this time.');
-    const notice = node('section', '', 'hc-provider hc-guide');
-    notice.append(
-      node('strong', model),
-      node(
-        'div',
-        'This model gets the category and checked folder names first. It can request their counts, file types, project markers and verified links between checked folders, then ask one question and suggest a list to preview. Your answer goes to the same model.'
-      ),
-      node(
-        'small',
-        'Up to four requests may use tokens. The provider may retain this data. No paths, file contents, chat history or Assistant memory.'
-      )
-    );
-    body.append(notice);
-    if (look.omitted || rows.length !== look.rows.length)
-      body.append(
-        node('small', 'Some items were skipped or can only be reviewed locally.', 'hc-warning')
-      );
-    const allow = button('Allow once', () => turn(review, { rows: [...selected] }), true);
-    const summary = node('small');
-    const bar = node('div', '', 'hc-bar');
-    const inputs = new Map();
-    const all = button('Select all', () => {
-      const clear = selected.size > 0;
-      for (const [i, input] of inputs) {
-        input.checked = !clear;
-        if (clear) selected.delete(i);
-        else selected.add(i);
-      }
-      update();
-    });
-    all.className = 'hc-link';
-    function update() {
-      summary.textContent = selected.size + ' selected · Choose up to ' + limit;
-      allow.disabled = !selected.size || selected.size > limit;
-      all.textContent = selected.size ? 'Clear all' : 'Select all';
-      all.hidden = !selected.size && rows.length > limit;
-    }
-    bar.append(summary, all);
-    body.append(bar);
-    for (const i of rows) {
-      const row = look.rows[i];
-      const option = check(nameOf(row), false, on => {
-        if (on) selected.add(i);
-        else selected.delete(i);
-        update();
-      });
-      const input = option.querySelector('input');
-      input.setAttribute('aria-label', row.path);
-      inputs.set(i, input);
-      option.lastChild.append(node('small', details(row)), node('small', row.path, 'hc-full-path'));
-      option.className = 'hc-folder-choice';
-      body.append(option);
-    }
-    update();
-    actions.append(localButton(), allow);
-  }
 
   function evidence(indices, parent = body) {
     for (const i of indices) {
@@ -133,19 +72,23 @@ export function guideLook({
     const speaker = node('div', '', 'hc-speaker');
     const text = node('div');
     text.append(
-      node('strong', titleText),
       node(
         'p',
         keep
-          ? 'Choose a different answer to send it and the previously examined details to ' +
+          ? 'Choose a different answer to send it and the same folder details to ' +
               modelName +
               ' for one more response. This replaces your preview.'
           : focus
-            ? 'I can see the folder clues. Your answer will help me suggest a useful next step.'
+            ? questionContext(
+                step.folders.map(i => look.rows[i]),
+                rows.map(i => look.rows[i]),
+                nameOf
+              )
             : comparing
               ? 'The folder clues alone can’t tell me how you group this work.'
               : 'I’m unsure how much of this belongs in my summary.'
-      )
+      ),
+      node('strong', titleText)
     );
     speaker.append(portrait(), text);
     body.append(speaker);
@@ -153,12 +96,12 @@ export function guideLook({
     const summary = node('summary', keep ? 'Details to send again' : 'Folders in this question');
     summary.append(icon('down'));
     sources.append(summary);
-    evidence(keep ? [...examined] : step.folders, sources);
-    sources.open = !!keep || !focus;
+    evidence(keep ? rows : step.folders, sources);
+    sources.open = !keep && !focus;
     body.append(sources);
     for (const [label, value] of choices) {
       const choice = button(label, () => {
-        if (value === 'exclude' && step.folders.length === selected.size) {
+        if (value === 'exclude' && step.folders.length === rows.length) {
           local('No folders left to explore. Your local findings are unchanged.');
           return;
         }
@@ -175,7 +118,7 @@ export function guideLook({
         'small',
         keep
           ? 'Your files and Assistant memory stay unchanged.'
-          : 'Your answer goes to ' +
+          : 'Your answer and the folder details go to ' +
               modelName +
               ' for this review only. Skip to return to the local findings without sending an answer.',
         'hc-guide-note'
@@ -185,10 +128,16 @@ export function guideLook({
     else actions.append(button('Skip and stop', stop));
   }
 
-  function turn(review, fields, plan) {
+  function turn(review, fields) {
     const progress = () => {
-      screen(title, plan ? plan.text : 'Your Assistant is choosing what to examine…');
-      if (plan) evidence(plan.folders);
+      screen(
+        title,
+        fields.answer
+          ? 'Your Assistant is preparing your review…'
+          : 'Your Assistant is looking for matches in ' +
+              rows.length +
+              (rows.length === 1 ? ' folder…' : ' folders…')
+      );
       body.append(
         node('small', 'Using the approved local findings only. Stop or close to end this review.')
       );
@@ -197,11 +146,6 @@ export function guideLook({
       'look-guide',
       fields,
       ({ step, review: next, focus, revise }) => {
-        if (step.action === 'inspect') {
-          for (const i of step.folders) examined.add(i);
-          turn(next, {}, step);
-          return;
-        }
         if (step.action !== 'finish') {
           question = { step, focus };
           ask(next);
@@ -211,8 +155,7 @@ export function guideLook({
           category,
           step,
           look,
-          selected: selected.size,
-          examined: examined.size,
+          shared: rows.length,
           answer,
           revise: revise && question ? keep => ask(revise, keep) : null,
           portrait,
@@ -230,11 +173,5 @@ export function guideLook({
     );
   }
 
-  void load('look-guide-preview', {}, preview, local, {
-    progress: () =>
-      screen(
-        title,
-        'Checking the saved findings and your Assistant’s model. Nothing has been sent.'
-      )
-  });
+  turn(guide.review, {});
 }
