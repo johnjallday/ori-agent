@@ -65,7 +65,7 @@ export function projectQuestion(project, field) {
   return menu;
 }
 
-export function projectActions({ idea, check, active, canReview, hide, focus }) {
+export function projectActions({ idea, check, active, canReview, prepareProject, hide, focus }) {
   const { target, path } = idea.project;
   const box = node('div', '', 'pa-ideas-notice');
   if (target.blocked) {
@@ -118,14 +118,26 @@ export function projectActions({ idea, check, active, canReview, hide, focus }) 
       const heading = node('strong', 'Read project files?');
       const read = button('Read files & review', () => {
         if (busy()) return;
+        if (prepareProject && !prepareProject()) {
+          box.replaceChildren(
+            node('small', 'Finish the current conversation and try again. No files were read.')
+          );
+          return;
+        }
         read.disabled = true;
         void check(
           idea,
           async result => {
             const valid = () => active() && canReview();
             const { revealFolderReview } = await import('./personal-assistant-home.js');
-            if (await revealFolderReview(result.offer, valid)) hide();
-            else if (active())
+            if (await revealFolderReview(result.offer, valid)) {
+              hide();
+              // A native dialog keeps the drawer inert until it has closed.
+              if (prepareProject)
+                document
+                  .getElementById('personalAssistantFolderOffer')
+                  ?.focus({ preventScroll: true });
+            } else if (active())
               box.replaceChildren(
                 node('small', 'Check your project review in the Assistant panel.')
               );

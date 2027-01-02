@@ -1,5 +1,6 @@
 import { ideasChannel } from './category-places.js';
 import { starterBrowser } from './idea-starters.js';
+import { ideaDialog } from './idea-dialog.js';
 import { teamReport } from './team-report.js';
 import { ideaFinding, reviewIdea } from './assistant-ideas-reviews.js';
 
@@ -179,6 +180,24 @@ function highlight(id) {
       ?.classList.add('is-idea-target');
 }
 
+// Workspace drawers share the category browser. Only Home owns Quick Setup
+// and can supply the manager roster and its review actions.
+export function mountWorkspaceIdeas() {
+  const panel = window.PersonalAssistantPanel;
+  if (!panel || !document.getElementById('assistantIdeas')) return;
+  const ideas = assistantIdeas({
+    panel,
+    input: document.getElementById('personalAssistantInput'),
+    owner: () => {
+      const pa = panel._state.personalAssistant;
+      return pa?.state === 'active' ? pa.hq_workspace_id : '';
+    },
+    canReview: () => true
+  });
+  document.addEventListener('personal-assistant:status', ideas.refresh);
+  ideas.refresh();
+}
+
 export function assistantIdeas({
   panel,
   input,
@@ -190,20 +209,23 @@ export function assistantIdeas({
 }) {
   const card = document.getElementById('assistantIdeas');
   const trigger = document.getElementById('assistantIdeasButton');
-  const currentTeam = () => readyTeam(window.OriHomeCockpit?.getState()?.flattened);
+  const currentTeam = () =>
+    readyTeam(reviewTeam ? window.OriHomeCockpit?.getState()?.flattened : undefined);
   const home = id => Boolean(id && id === owner());
   const personal = () =>
     owner() && window.PersonalAssistantRecipient?.current()?.kind === 'personal';
-  const available = () =>
-    personal() &&
+  const idle = () =>
     !panel.conversationLocked() &&
     !window.PersonalAssistantFolderContext?.hasFolder?.() &&
     !window.PersonalAssistantFolderContext?.current?.()?.picked &&
     !window.PersonalAssistantFolderContext?.isPending?.() &&
     !window.PersonalAssistantLink?.hasLink?.() &&
     !window.PersonalAssistantLink?.isPending?.();
+  const available = () => personal() && idle();
 
   const assistant = () => panel._state.personalAssistant;
+  let modal;
+  let shownHQ;
   let shownAssistant;
   let shownTeam;
   function hide() {
@@ -218,11 +240,13 @@ export function assistantIdeas({
     input.focus();
   }
   function refresh() {
+    if (modal && !modal.current()) modal.dialog.close();
     const team = currentTeam();
     trigger.hidden = !personal();
     if (
       !card.hidden &&
       (trigger.hidden ||
+        shownHQ !== owner() ||
         shownAssistant !== assistant()?.assistant_id ||
         shownTeam !== teamKey(team))
     )
@@ -311,7 +335,9 @@ export function assistantIdeas({
             ]
           : [])
       ]) {
-        const b = button(label, () => show(null, key));
+        const b = button(label, () =>
+          show(null, key, key === 'for' || key === 'saved' ? category : undefined)
+        );
         b.setAttribute('aria-pressed', String(tab === key));
         tabs.append(b);
       }
@@ -329,6 +355,9 @@ export function assistantIdeas({
           hide,
           canReview: () => available() && canReview() && !input.value,
           category,
+          onCategoryChange: name => {
+            category = name;
+          },
           current: () =>
             personal() && hq === owner() && pa.assistant_id === assistant()?.assistant_id,
           reveal: el => window.PersonalAssistantTranscript?.revealControl(el, true)
@@ -372,6 +401,7 @@ export function assistantIdeas({
       notice,
       actions
     );
+    shownHQ = owner();
     shownAssistant = assistant()?.assistant_id;
     shownTeam = teamKey(team);
     card.hidden = false;
@@ -395,10 +425,39 @@ export function assistantIdeas({
     }
   }
 
-  function open(id, tile, category) {
+  function open(id, tile, category, tab = 'for') {
     if (!home(id)) return;
+    if (category) {
+      const pa = assistant();
+      const assistantID = pa.assistant_id;
+      const current = () => home(id) && assistantID === assistant()?.assistant_id;
+      const dialog = ideaDialog({
+        hq: id,
+        assistant: pa,
+        category,
+        tab,
+        current,
+        // A modal decision also invalidates any older list behind the dialog.
+        onDecision: () => {
+          if (current() && card.querySelector('.pa-starters')) hide();
+        },
+        canReview: () => idle() && canReview() && !input.value,
+        prepareProject: () => {
+          if (!personal() && !panel.choosePersonal({ retry: 'Reopen the project review.' }))
+            return false;
+          return panel.isOpen() || panel.open(tile, { focus: false, preserveConversation: true });
+        }
+      });
+      if (dialog) {
+        modal = { dialog, current };
+        dialog.addEventListener('close', () => {
+          if (modal?.dialog === dialog) modal = null;
+        });
+      }
+      return dialog;
+    }
     if (!panel.isOpen() && !panel.open(tile, { focus: false, preserveConversation: true })) return;
-    show(null, 'for', category);
+    show(null, tab);
   }
 
   trigger.onclick = () => (card.hidden ? show() : back());
@@ -416,14 +475,19 @@ export function assistantIdeas({
     }
   });
   document.addEventListener('personal-assistant:recipient', refresh);
-  document.addEventListener('home-categories:changed', hide);
-  // Never send labels, paths or draft text between tabs.
-  ideasChannel()?.addEventListener('message', () => {
+  function clearStarters() {
+    modal?.dialog.close();
     if (card.querySelector('.pa-starters')) hide();
+  }
+  document.addEventListener('home-categories:changed', clearStarters);
+  // Never send labels, paths or draft text between tabs.
+  ideasChannel()?.addEventListener('message', clearStarters);
+  window.addEventListener('pagehide', () => {
+    modal?.dialog.close();
+    hide();
   });
-  window.addEventListener('pagehide', hide);
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden && card.querySelector('.pa-starters')) hide();
+    if (document.hidden) clearStarters();
   });
   document.addEventListener('personal-assistant:conversation', hide);
   window.OriAssistantIdeas = {

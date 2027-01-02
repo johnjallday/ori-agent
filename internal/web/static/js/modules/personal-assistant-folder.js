@@ -6841,9 +6841,11 @@ async function showHomeReview(offerId, valid = () => true) {
     state.reviewGeneration++;
     state.reviewSlot = null;
     state.offer = offer;
-    state.inThread = false;
+    // Workspace drawers have no Needs you strip. Show the requested review
+    // in their existing folder turn without attaching it to a conversation.
+    state.inThread = !elements()?.needs;
     state.userAsked = false;
-    state.pinned = offer.id;
+    state.pinned = state.inThread ? '' : offer.id;
     state.confirm = '';
     render();
     return true;

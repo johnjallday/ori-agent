@@ -227,11 +227,36 @@ func TestCategoryIdeasOneProjectAndOneDismissalAcrossLooks(t *testing.T) {
 		}
 		return projects
 	}
+	counts := func() map[string]any {
+		t.Helper()
+		r := call("ideas", map[string]any{"idea": map[string]any{"assistant_id": b.AssistantID, "counts_only": true}})
+		if len(r) != 1 || len(r["counts"].(map[string]any)) != 2 {
+			t.Fatal("sidebar exposed details", r)
+		}
+		return r["counts"].(map[string]any)
+	}
 	projects := items()
 	if len(projects) != 1 || len(projects[0]["project"].(map[string]any)["categories"].([]any)) != 2 {
 		t.Fatal(projects)
 	}
-	call("ideas", map[string]any{"idea": map[string]any{"assistant_id": b.AssistantID, "id": projects[0]["id"], "decision": "dismiss"}})
+	decide := func(decision string) {
+		v := call("ideas", map[string]any{"idea": pick})
+		call("ideas", map[string]any{"idea": map[string]any{"assistant_id": b.AssistantID, "id": projects[0]["id"], "decision": decision, "choices": v["choices"]}})
+	}
+	decide("save")
+	for name, value := range counts() {
+		row := value.(map[string]any)
+		if len(row) != 2 || row["ideas"] != float64(4) || row["saved"] != float64(1) {
+			t.Fatal(name, row)
+		}
+	}
+	decide("dismiss")
+	for name, value := range counts() {
+		row := value.(map[string]any)
+		if row["ideas"] != float64(3) || row["saved"] != float64(0) {
+			t.Fatal(name, row)
+		}
+	}
 	revision = call("look-forget", map[string]any{"look": map[string]any{"category": "Software"}})["look_revision"]
 	if got := items(); len(got) != 0 {
 		t.Fatal("second label revived a dismissal", got)

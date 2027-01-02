@@ -1,5 +1,5 @@
 import { reviewProviderMemory } from './memory-provider.js';
-import { lookInvitation } from './category-first-look.js';
+import { firstLook, lookInvitation } from './category-first-look.js';
 import { categoryIdeas } from './category-ideas.js';
 import { categoryRequest } from './category-places.js';
 import { prepareVisit } from './base-place.js';
@@ -93,6 +93,8 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
   let saved;
   let focusName = place?.name;
   let createOnOpen = place?.create;
+  let findingsOnOpen = place?.findings;
+  let foldersOnly = place?.folders;
   let undoHere = false;
   let assistantStatus = '';
   const back = () => review(saved);
@@ -746,29 +748,29 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     });
   }
 
+  function lookOptions() {
+    return {
+      hq,
+      ideaButton,
+      refresh,
+      dialog,
+      body,
+      actions,
+      error,
+      screen,
+      saved,
+      request,
+      back,
+      finish,
+      check,
+      folderCheck,
+      folderInfo,
+      pick
+    };
+  }
+
   function invitation(names, cancel = back) {
-    return lookInvitation(
-      {
-        hq,
-        ideaButton,
-        refresh,
-        dialog,
-        body,
-        actions,
-        error,
-        screen,
-        saved,
-        request,
-        back,
-        finish,
-        check,
-        folderCheck,
-        folderInfo,
-        pick
-      },
-      names,
-      cancel
-    );
+    return lookInvitation(lookOptions(), names, cancel);
   }
 
   function saveIdeas(labels, previous) {
@@ -880,7 +882,8 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
   function addFolders(name, folders) {
     screen(
       'Add folders to ' + name,
-      'Choose ungrouped folders from your last scan. Files stay in place.'
+      'Choose ungrouped folders from your last scan. Files stay in place.' +
+        (saved.saved_looks?.includes(name) ? ' Changing this group clears its saved findings.' : '')
     );
     const ids = new Set();
     const add = button(
@@ -920,11 +923,14 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     status.prepend(icon(shared ? 'memory' : 'locked'));
     const all = button('All categories', () => {
       focusName = undefined;
+      foldersOnly = false;
       back();
     });
-    body.append(invitation([name]));
-    const ideas = ideaButton(name);
-    if (ideas) body.append(ideas);
+    if (!foldersOnly) {
+      body.append(invitation([name]));
+      const ideas = ideaButton(name);
+      if (ideas) body.append(ideas);
+    }
     groupRow(name, members, true);
     if (!members.length)
       body.append(
@@ -963,6 +969,13 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       work.append(item);
     }
     body.append(work);
+    if (foldersOnly)
+      actions.append(
+        button('Category overview', () => {
+          foldersOnly = false;
+          back();
+        })
+      );
     actions.append(all, button('Done', finish, true));
   }
 
@@ -970,10 +983,20 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     const group = node('section');
     const bar = node('div', '', 'hc-bar');
     bar.append(
-      node('h3', focused ? 'Folders' : name || 'Ungrouped'),
+      node('h3', focused ? 'Connected folders' : name || 'Ungrouped'),
       node('span', String(members.length), 'hc-count')
     );
     group.append(bar);
+    if (focused) {
+      group.append(
+        node(
+          'small',
+          'These folders are grouped here on this device. Grouping gives agents no file access.'
+        )
+      );
+      if (members.length && saved.saved_looks?.includes(name))
+        group.append(node('small', 'Changing this group clears its saved findings.'));
+    }
     if (name) {
       const tools = node('div', '', 'hc-bar hc-edit');
       tools.hidden = true;
@@ -1080,6 +1103,11 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
       return;
     }
     if (focusName && categories.includes(focusName)) {
+      if (findingsOnOpen) {
+        findingsOnOpen = false;
+        firstLook(lookOptions(), focusName);
+        return;
+      }
       overview(focusName);
       return;
     }

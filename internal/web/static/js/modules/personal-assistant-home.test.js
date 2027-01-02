@@ -65,6 +65,27 @@ test('folder blocker reveals and focuses exactly its Home card with Needs you fo
   assert.equal(await revealFolderReview('offer-5', () => true, win), false);
 });
 
+test('a requested project review in a workspace drawer is revealed in the thread', async () => {
+  const calls = [];
+  const card = { dataset: { placement: 'thread' }, focus: () => calls.push('focus') };
+  const win = {
+    PersonalAssistantFolder: {
+      showHomeReview: async () => true,
+      current: () => ({ id: 'project' })
+    },
+    document: { getElementById: () => card },
+    PersonalAssistantTranscript: {
+      revealControl: (item, atStart) => {
+        assert.equal(item, card);
+        assert.equal(atStart, true);
+        calls.push('reveal');
+      }
+    }
+  };
+  assert.equal(await revealFolderReview('project', () => true, win), true);
+  assert.deepEqual(calls, ['reveal', 'focus']);
+});
+
 test('partial assistant requests retain canonical identity and deduplicate only within an owner', () => {
   const item = {
     id: 'same',

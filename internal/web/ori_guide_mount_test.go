@@ -330,6 +330,31 @@ func TestPAFPanelOnOtherPagesIsTheConversationAndComposer(t *testing.T) {
 	}
 }
 
+func TestWorkspaceDrawerHasIdeasWithoutHomeQuickSetup(t *testing.T) {
+	r := NewTemplateRenderer()
+	if err := r.LoadTemplates(); err != nil {
+		t.Fatal(err)
+	}
+	html, err := r.RenderTemplate("workspace-detail", TemplateData{
+		Extra: map[string]any{"WorkspaceID": "hq", "IsPersonalHQ": true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawer := assistantDrawerMarkup(t, html)
+	for _, id := range []string{`id="assistantIdeas"`, `id="assistantIdeasButton"`} {
+		if got := strings.Count(drawer, id); got != 1 {
+			t.Errorf("workspace drawer %s count = %d, want 1", id, got)
+		}
+	}
+	if strings.Contains(drawer, `id="everydayFolders"`) {
+		t.Error("workspace drawer includes Home Quick Setup")
+	}
+	if !strings.Contains(html, `href="/css/assistant-ideas.css"`) {
+		t.Error("workspace drawer is missing Ideas styles")
+	}
+}
+
 func TestPAFPanelPresentsGuideAndAssistantRolesBeforeInput(t *testing.T) {
 	body := stripHTMLComments(readTemplate(t, "templates/components/ori-guide.tmpl"))
 	for _, want := range []string{

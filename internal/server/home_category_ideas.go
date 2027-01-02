@@ -10,6 +10,7 @@ import (
 )
 
 type ideaRequest struct {
+	CountsOnly     bool   `json:"counts_only"`
 	Decision       string `json:"decision"`
 	Choices        string `json:"choices"`
 	ProductionGoal bool   `json:"production_goal"`
@@ -30,17 +31,51 @@ type localIdea struct {
 	Confirmed bool         `json:"confirmed,omitempty"`
 }
 
+type categoryIdeaCount struct {
+	Ideas int `json:"ideas"`
+	Saved int `json:"saved"`
+}
+
+// An expanded category in Places gets just totals. A project can appear in
+// multiple category filters, but only once within each of them.
+func (v ideaShelf) counts() map[string]categoryIdeaCount {
+	counts := make(map[string]categoryIdeaCount, len(v.Categories))
+	for _, name := range v.Categories {
+		counts[name] = categoryIdeaCount{}
+	}
+	for _, idea := range v.Ideas {
+		names := []string{idea.Category}
+		if idea.Project != nil {
+			names = idea.Project.Categories
+		}
+		for _, name := range names {
+			c, ok := counts[name]
+			if !ok {
+				continue
+			}
+			c.Ideas++
+			if idea.Saved {
+				c.Saved++
+			}
+			counts[name] = c
+		}
+	}
+	return counts
+}
+
 type ideaShelf struct {
-	Choices        string              `json:"choices"`
-	MusicDismissed bool                `json:"music_dismissed,omitempty"`
-	Partial        []string            `json:"partial,omitempty"`
-	Unverified     map[string][]string `json:"unverified,omitempty"`
-	Revision       string              `json:"revision"`
-	Ideas          []localIdea         `json:"ideas"`
+	FindingsChanged bool                `json:"findings_changed,omitempty"`
+	Categories      []string            `json:"categories,omitempty"`
+	Choices         string              `json:"choices"`
+	MusicDismissed  bool                `json:"music_dismissed,omitempty"`
+	Partial         []string            `json:"partial,omitempty"`
+	Unverified      map[string][]string `json:"unverified,omitempty"`
+	Revision        string              `json:"revision"`
+	Ideas           []localIdea         `json:"ideas"`
 }
 
 func starterShelf(scope string, d homecategories.Document) ideaShelf {
-	view := ideaShelf{Revision: d.Review.Revision}
+	view := ideaShelf{Revision: d.Review.Revision, Categories: d.Review.Categories}
 	add := func(category string, confirmed bool) {
 		for _, kind := range []string{"manage", "improve", "create"} {
 			view.Ideas = append(view.Ideas, localIdea{
@@ -101,6 +136,10 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 		orihttp.Forbidden(w, "Reopen Ideas with your active Assistant.")
 		return
 	}
+	if req.CountsOnly && (req.ID != "" || req.Decision != "" || req.ReviewProject || req.ProductionGoal) {
+		orihttp.BadRequest(w, "Choose a single idea action.")
+		return
+	}
 	expired := func() { orihttp.Conflict(w, "Your ideas changed. Reopen Ideas to check again.") }
 	choices, err := store.ReadIdeas(ctx, scope)
 	if err != nil || (req.ID != "" && (revision != d.Review.Revision || req.Choices != choices.Revision)) {
@@ -131,13 +170,15 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 		orihttp.Forbidden(w, "Reopen Ideas with your active Assistant.")
 		return
 	}
-	if write {
+	// Showing totals never commits a changed look or interrupts an open review.
+	if write && !req.CountsOnly {
 		next, err := store.Save(ctx, scope, d)
 		if err != nil || req.ID != "" {
 			expired()
 			return
 		}
 		view.Revision = next.Revision
+		view.FindingsChanged = true
 	}
 	if current, err := store.Read(ctx, scope); err != nil || current.Review.Revision != view.Revision {
 		expired()
@@ -148,6 +189,8 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 		return
 	}
 	switch {
+	case req.CountsOnly:
+		orihttp.Success(w, map[string]any{"counts": view.counts()})
 	case req.ID == "" && !req.ReviewProject && req.Decision == "":
 		orihttp.Success(w, view)
 	case pick == nil || (req.ReviewProject && req.Decision != ""):

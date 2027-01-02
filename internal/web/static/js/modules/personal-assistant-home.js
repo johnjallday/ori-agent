@@ -288,7 +288,9 @@ export async function revealFolderReview(offerId, valid = () => true, win = wind
   const offer = win.PersonalAssistantFolder?.current?.();
   const card = win.document?.getElementById?.('personalAssistantFolderOffer');
   if (offer?.id !== offerId || offer.conversation_id || !card || card.hidden) return false;
-  if (!win.PersonalAssistantToday?.reveal?.('folder-review', { item: card })) return false;
+  if (card.dataset?.placement === 'thread') {
+    win.PersonalAssistantTranscript?.revealControl(card, true);
+  } else if (!win.PersonalAssistantToday?.reveal?.('folder-review', { item: card })) return false;
   card.tabIndex = -1;
   card.focus?.({ preventScroll: true });
   return true;

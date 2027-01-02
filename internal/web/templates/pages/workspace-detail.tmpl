@@ -9827,6 +9827,7 @@
     import { WorkspaceCommandView } from '/js/modules/workspace-command.js';
     import { WorkspaceSurfaceHost } from '/js/modules/workspace-surface-host.js';
     import { AssistantProgramEntry } from '/js/modules/assistant-program-entry.js';
+    import { mountWorkspaceIdeas } from '/js/modules/assistant-ideas.js';
 
     function initializeWorkspaceDetailPage() {
       themeManager.initialize();
@@ -9840,6 +9841,7 @@
         window.currentWorkspaceId = workspaceId;
         window.currentWorkspaceSlug = workspaceSlug;
 
+        mountWorkspaceIdeas();
         const detailPage = new WorkspaceDetailPage(workspaceId, workspaceSlug);
         window.workspaceDetail = detailPage;
         detailPage.init();

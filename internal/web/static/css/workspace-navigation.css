@@ -28,7 +28,7 @@
   border-inline-start: 1px solid var(--place-line);
 }
 .destinations a,
-.destinations [data-category],
+.destinations .category-place button,
 .destination-categories button,
 .destination-row,
 .destination-row button {
@@ -38,7 +38,7 @@
   min-width: 0;
 }
 .destinations a,
-.destinations [data-category],
+.destinations .category-place button,
 .destination-categories button,
 .destination-row button {
   min-height: 38px;
@@ -56,7 +56,7 @@
 .destinations svg {
   flex: none;
 }
-.destinations :is(a, [data-category]) > span {
+.destinations :is(a, .category-place button) > span {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -64,15 +64,41 @@
 .destinations a[aria-disabled] {
   opacity: 0.7;
 }
-.destinations :is(a, [data-category]) small {
+.destinations :is(a, .category-place button) small {
   margin-inline-start: auto;
   font-variant-numeric: tabular-nums;
   color: var(--place-accent);
 }
-.destinations [data-category] {
+.destinations .category-place button {
   width: 100%;
   font: inherit;
   text-align: start;
+}
+.category-place-row {
+  display: flex;
+  align-items: center;
+}
+.category-place-row [data-category-toggle] {
+  flex: 0 0 32px;
+  justify-content: center;
+  color: var(--place-accent);
+}
+.category-place-row [aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.destinations .category-place [data-category] {
+  padding-inline-start: 3px;
+}
+.destinations .category-place ul {
+  margin-block-end: 7px;
+  padding-inline-start: 8px;
+}
+.destinations .category-place ul button {
+  font-size: 0.83rem;
+  min-height: 34px;
+}
+.category-place:has([aria-expanded="true"]) [data-category] {
+  font-weight: 650;
 }
 .destination-categories {
   display: flex;

@@ -116,12 +116,24 @@ export function starterRows(ideas, category) {
     .filter(Boolean);
 }
 
+export function savedForCategory(ideas, category) {
+  return ideas.filter(
+    idea =>
+      idea.saved &&
+      (!category || idea.category === category || idea.project?.categories.includes(category))
+  );
+}
+
 export function starterBrowser({
   host,
   hq,
   assistant,
   current,
   category,
+  onCategoryChange,
+  onDecision,
+  filterSlot,
+  prepareProject,
   reveal,
   canReview,
   saved,
@@ -164,6 +176,7 @@ export function starterBrowser({
     try {
       await read(idea.id, false, decision);
       invalidateIdeas();
+      onDecision?.();
       if (active() && attempt === version) await load(true);
     } catch {
       if (attempt === version) problem();
@@ -261,19 +274,21 @@ export function starterBrowser({
       result
     );
     host.append(controls(idea, title));
-    if (idea.project) host.append(projectActions({ idea, check, active, canReview, hide, focus }));
+    if (idea.project)
+      host.append(projectActions({ idea, check, active, canReview, prepareProject, hide, focus }));
     focus(heading);
   }
-  function row(idea) {
-    const { title, why } = starterCopy(idea);
+  function row(idea, sharedReason) {
+    const { title, why, prompt } = starterCopy(idea);
     const action = button('', () => void check(idea, edit));
     const icon = node('i', '', 'bi bi-' + art[idea.kind]);
     icon.setAttribute('aria-hidden', 'true');
     const text = node('span');
+    const preview = idea.music ? 'Track your songs, sessions and mixes in one place.' : prompt;
     text.append(
       node('small', titles[idea.kind] || (idea.music ? 'Preview Base' : 'Project')),
       node('strong', title),
-      node('small', idea.project ? idea.project.path : why)
+      node('small', idea.project ? idea.project.path : sharedReason === why ? preview : why)
     );
     action.className = 'pa-starter ' + idea.kind;
     action.append(icon, text, node('i', '', 'bi bi-chevron-right'));
@@ -288,39 +303,50 @@ export function starterBrowser({
       const data = await read();
       if (!active() || attempt !== version) return;
       view = data;
+      const filter = node('select');
+      filter.setAttribute('aria-label', 'Ideas by category');
+      filter.add(new Option(saved ? 'All categories' : 'For you', ''));
+      const names = view.categories || [];
+      for (const name of names) filter.add(new Option(name, name));
+      if (category && !names.includes(category)) return problem();
+      filter.value = category || '';
+      filter.onchange = () => {
+        category = filter.value;
+        onCategoryChange(category);
+        void load(true);
+      };
+      const heading = filterSlot
+        ? host
+        : node('h4', saved ? 'Saved ideas' : 'Explore with ' + assistant.display_name);
+      host.replaceChildren();
+      if (filterSlot) filterSlot.replaceChildren();
+      else host.append(heading);
+      if (names.length) (filterSlot || host).append(filter);
       if (saved) {
-        const heading = node('h4', 'Saved ideas');
-        host.replaceChildren(
-          heading,
+        host.append(
           node('small', 'Saved on this device. Edits and Assistant memory stay separate.')
         );
-        const kept = view.ideas.filter(i => i.saved);
+        const kept = savedForCategory(view.ideas, category);
         for (const idea of kept) row(idea);
         if (!kept.length)
           host.append(
-            node('p', 'No saved ideas are available. Choose Save on a starter to keep it here.')
+            node(
+              'p',
+              'No saved ideas' +
+                (category ? ' for ' + category : '') +
+                ' yet. Choose Save on a starter to keep it here.'
+            )
           );
         if (restore) focus(heading);
         return;
       }
-      const filter = node('select');
-      filter.setAttribute('aria-label', 'Ideas by category');
-      filter.add(new Option('For you', ''));
-      const names = new Set(
-        view.ideas.flatMap(i => i.project?.categories || [i.category]).filter(Boolean)
-      );
-      for (const name of names) filter.add(new Option(name, name));
-      if (!names.has(category)) category = '';
-      filter.value = category;
-      filter.onchange = () => {
-        category = filter.value;
-        void load(true);
-      };
-      const heading = node('h4', 'Explore with ' + assistant.display_name);
-      host.replaceChildren(heading);
-      if (names.size) host.append(filter);
       const base = view.ideas.find(i => i.music);
-      if (base && (productionGoal || !category || base.category === category)) row(base);
+      const starters = starterRows(view.ideas, category);
+      // A category often supplies the same explanation for every starter.
+      // In the dialog give it once and show what each exercise does instead.
+      const reason = filterSlot && category && starters.length && starterCopy(starters[0]).why;
+      if (reason) host.append(node('small', reason));
+      if (base && (productionGoal || !category || base.category === category)) row(base, reason);
       if (view.partial && (!category || view.partial.includes(category)))
         host.append(node('small', 'Partial First Look results. Some folders couldn’t be checked.'));
       for (const idea of view.ideas)
@@ -331,7 +357,9 @@ export function starterBrowser({
             node('small', 'Links to review in ' + name + ' First Look: ' + links.join(', '))
           );
       }
-      for (const idea of starterRows(view.ideas, category)) row(idea);
+      for (const idea of starters) row(idea, reason);
+      if (category && !host.querySelector('.pa-starter'))
+        host.append(node('p', 'No more ideas for ' + category + ' right now.'));
       if (
         !view.music_dismissed &&
         !base &&

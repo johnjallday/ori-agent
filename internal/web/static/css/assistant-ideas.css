@@ -417,3 +417,113 @@
 .pa-starter-options button:hover {
   text-decoration: underline;
 }
+
+/* Category shortcuts use the Categories sheet with the same starters as chat. */
+.pv-sheet.idea-dialog[open] {
+  --pa-accent-text: var(--pv-accent);
+  --pa-ink-dim: var(--pv-sub);
+  --ori-ink: var(--pv-ink);
+  --ori-surface: var(--pv-field);
+  --ori-line: var(--pv-rule);
+  grid-template-areas:
+    "label close"
+    "heading heading"
+    "controls controls"
+    "body body"
+    "error error"
+    "actions actions";
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+}
+.idea-dialog-controls {
+  grid-area: controls;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 12px;
+}
+.idea-dialog .pa-ideas-tabs {
+  margin: 0;
+  gap: 4px;
+}
+.idea-dialog .pa-ideas-tabs button {
+  justify-content: center;
+  min-width: 5rem;
+  border-color: transparent;
+  font-weight: 650;
+  color: var(--pv-sub);
+}
+.idea-dialog .pa-ideas-tabs button[aria-pressed="true"] {
+  color: var(--pv-accent);
+  background: var(--pv-mild);
+}
+.idea-dialog-filter {
+  min-width: 0;
+  flex: 1 1 12rem;
+  max-width: 19rem;
+}
+.idea-dialog .idea-dialog-filter select {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+.idea-dialog .pa-starters {
+  margin: 0;
+}
+.idea-dialog .pa-starter-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  background: var(--pv-surface);
+}
+.idea-dialog .pa-starter {
+  height: 100%;
+  min-width: 0;
+  white-space: normal;
+}
+.idea-dialog .pa-starter strong {
+  display: block;
+  margin-block: 2px;
+  font-size: 1rem;
+}
+.idea-dialog .pa-starter-tile .pa-starter-options {
+  gap: 0;
+  padding-inline: 4px;
+}
+.idea-dialog .pa-starter-options button {
+  padding-inline: 9px;
+}
+.idea-dialog .pa-ideas-actions button,
+.idea-dialog .pa-ideas-notice button {
+  padding-inline: 12px;
+  color: var(--pv-accent);
+  border: 1px solid var(--pv-stroke);
+  border-radius: 10px;
+}
+.idea-dialog .pa-ideas-actions button:last-child {
+  color: var(--pv-on);
+  background: var(--pv-action);
+  border-color: var(--pv-action);
+}
+.idea-dialog .pa-starters textarea {
+  line-height: 1.5;
+  font-weight: 450;
+  font-size: 1rem;
+}
+@media (max-width: 38rem) {
+  .idea-dialog .pa-starter-tile {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .idea-dialog .pa-starter {
+    gap: 9px;
+    padding: 10px;
+  }
+  .idea-dialog-filter {
+    max-width: none;
+  }
+  .idea-dialog .pv-actions {
+    padding-top: 8px;
+  }
+}
