@@ -1,6 +1,6 @@
 import { reviewProviderMemory } from './memory-provider.js';
 import { firstLook, lookInvitation } from './category-first-look.js';
-import { interests } from './category-goals.js';
+import { interests, chooseGoal } from './category-goals.js';
 import { categoryIdeas } from './category-ideas.js';
 import { categoryRequest } from './category-places.js';
 import { prepareVisit } from './base-place.js';
@@ -257,6 +257,17 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     );
     privacy.append(icon('shield'), privacyText);
     body.append(bar, grid, more, privacy);
+    const manual = button('Add categories by hand', () => {
+      screen(
+        'What interests you?',
+        'Add names like Music Production or Travel. No scan or model needed.'
+      );
+      categoryIdeas(body, actions, error, saved.categories || [], null, choose, labels =>
+        saveIdeas(labels, [])
+      );
+    });
+    manual.className = 'hc-link';
+    body.append(manual);
     if (saved?.revision) {
       body.append(
         node(
@@ -792,9 +803,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     if (!names.length) return back();
     const again = () => showSavedIdeas(labels, previous);
     const manage = () => review(saved, { approved: names, previous });
-    interests(lookOptions(), names, manage, name =>
-      firstLook({ ...lookOptions(), back: again }, name)
-    );
+    interests(lookOptions(), names, manage, name => chooseGoal(lookOptions(), name, again));
   }
 
   function suggestions(rows, targets, failure = '') {
@@ -1114,9 +1123,11 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
         ? folders.length +
             (folders.length === 1 ? ' folder' : ' folders') +
             ' · Saved on this device. Your files stay in place.'
-        : warnings.length || result.skipped?.length
-          ? 'No folders to show from this scan.'
-          : 'No folders found in the selected locations.'
+        : !result.roots.length
+          ? 'Saved on this device. No folders selected.'
+          : warnings.length || result.skipped?.length
+            ? 'No folders to show from this scan.'
+            : 'No folders found in the selected locations.'
     );
     const statusText =
       assistantStatus ||
@@ -1144,6 +1155,8 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     if (categories.length && !names.length) tools.append(summary);
     if (names.length) body.append(summary);
     if (categories.length) body.append(invitation(categories));
+    if (saved.confirmed?.length)
+      tools.append(button('Choose a goal', () => showSavedIdeas(saved.confirmed)));
     tools.append(button('New category', () => change('create')));
     if (result.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
     body.append(tools);

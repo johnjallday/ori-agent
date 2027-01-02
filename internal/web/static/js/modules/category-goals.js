@@ -1,4 +1,5 @@
-import { portraitFor } from './category-first-look.js';
+import { goalsFor, production } from './goal-plans.js';
+import { firstLook, portraitFor } from './category-first-look.js';
 import { button, icon, node } from './personal-vault.js';
 
 function symbol(name) {
@@ -41,4 +42,83 @@ export function interests({ screen, hq, body, actions, finish }, names, manage, 
   const edit = button('Manage categories', manage);
   edit.className = 'hc-link';
   actions.append(edit, button('Skip for now', finish));
+}
+
+// Everything here belongs to a single visit. In particular a personal
+// goal never enters the chat composer, a provider payload or a bookmark.
+export function chooseGoal(settings, name, other) {
+  const { screen, body, actions, hq, finish } = settings;
+  const section = 'First steps · ' + name;
+  const goals = goalsFor(name);
+  let draft = '';
+  function menu() {
+    screen(
+      production(name) ? 'What’s next for your music?' : 'What would you like to do?',
+      '',
+      section
+    );
+    const list = node('div', '', 'hc-options');
+    for (const goal of goals) {
+      list.append(
+        option(goal.title, goal.detail, goal.glyph, () => {
+          if (!goal.files) return plan(goal);
+          firstLook({ ...settings, back: menu }, name);
+        })
+      );
+    }
+    body.append(intro(hq, 'Choose a starting point or tell me what you have in mind.'), list);
+    actions.append(button('Other interests', other), button('I have a different goal', custom));
+  }
+  function custom() {
+    screen(
+      'What do you have in mind?',
+      'Your draft stays here. Nothing goes to a model or Assistant memory.',
+      section
+    );
+    const label = node('label', 'Your goal');
+    const field = node('textarea');
+    field.maxLength = 500;
+    field.rows = 4;
+    field.value = draft;
+    field.placeholder = 'I’d love to…';
+    const start = button(
+      'Outline my next step',
+      () =>
+        plan({
+          key: 'custom',
+          title: 'My next step',
+          steps: [
+            'Describe what “done” looks like in one sentence.',
+            'Choose one small action you can finish in 15 minutes.',
+            'Write down when you’ll start and what you’ll need.'
+          ]
+        }),
+      true
+    );
+    field.oninput = () => {
+      draft = field.value;
+      start.disabled = !draft.trim();
+    };
+    start.disabled = !draft.trim();
+    label.append(field);
+    body.append(label);
+    actions.append(button('Other goals', menu), start);
+    field.focus();
+  }
+  function plan(goal) {
+    const personal = goal.key === 'custom';
+    screen(goal.title, '', section);
+    const steps = node('ol', '', 'hc-plan');
+    for (const text of goal.steps) steps.append(node('li', text));
+    body.append(
+      intro(
+        hq,
+        personal ? draft.trim() : 'Here’s a starting plan you can try today. No folders needed.'
+      ),
+      steps
+    );
+    if (personal) body.append(button('Edit goal', custom));
+    actions.append(button('Other goals', menu), button('Done', finish, true));
+  }
+  menu();
 }

@@ -10,7 +10,7 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
   // These edits belong only to this review. Saving starts a separate,
   // persistent undo step for the accepted labels.
   const removed = [];
-  for (const { category, reason } of suggestions) {
+  for (const { category, reason } of suggestions || []) {
     if (seen.has(key(category))) continue;
     seen.add(key(category));
     ideas.push({ name: category, reason });
@@ -143,5 +143,6 @@ export function categoryIdeas(body, actions, error, existing, suggestions, disca
     }
     validate();
   }
-  render();
+  if (suggestions === null) add.click();
+  else render();
 }

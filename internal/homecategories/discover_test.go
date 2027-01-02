@@ -65,3 +65,15 @@ func TestCategoryIdeasAndMatchingStaySeparate(t *testing.T) {
 		t.Fatal("matched an unchecked category")
 	}
 }
+
+func TestAddCategoriesBeforeAnySurvey(t *testing.T) {
+	d := Document{Corrections: map[string]string{}}
+	if d.AddCategories([]string{"Music Production", "Custom"}) != nil || !d.Confirmed("Custom") ||
+		d.Review.Roots == nil || d.Review.Folders == nil || len(d.Review.Roots)+len(d.Review.Folders) != 0 {
+		t.Fatal(d)
+	}
+	d.Review.Revision = "saved"
+	if d.Edit(Edit{Kind: "undo"}) != nil || d.Review.Categories == nil || len(d.Review.Categories) != 0 {
+		t.Fatal(d)
+	}
+}
