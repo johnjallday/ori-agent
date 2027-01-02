@@ -92,10 +92,17 @@ export function portraitFor(hq) {
 
 // Only the person can pick which category to open. Rendering the invitation
 // and choosing among categories never start a scan or a model turn.
-function planAway(options, current, cancel) {
+export function planAway(options, current, cancel) {
   return awayInvitation(
     options,
-    (name, back, queue) => firstLook({ ...options, back }, name, queue),
+    // Each ticket starts with an empty picker. Foreground goals, hints and
+    // approvals have no meaning for a different interest.
+    (name, back, queue) =>
+      firstLook(
+        { ...options, back, goal: undefined, hints: undefined, plan: undefined },
+        name,
+        queue
+      ),
     current,
     cancel
   );
@@ -854,7 +861,10 @@ export function firstLook(settings, initial, queue) {
       );
       for (const row of matches) render(row, body);
     }
-    if (goal) body.append(goalOutcome(settings, category, matches, () => open(category)));
+    if (goal) {
+      body.append(goalOutcome(settings, category, matches, () => open(category)));
+      if (matches.size) body.append(planAway(settings, category, () => open(category)));
+    }
     if (uncertain.length) {
       body.append(
         node('h3', 'Links to review'),

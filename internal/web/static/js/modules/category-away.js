@@ -30,7 +30,7 @@ export function awayInvitation(options, choose, current, cancel) {
       'small',
       count ? count + ' pending · Next Away session' : 'Optional · Explore other categories later'
     ),
-    button('Plan for Away Mode', plan)
+    button(options.goal ? 'Plan other interests for Away Mode' : 'Plan for Away Mode', plan)
   );
   async function change(action, look) {
     screen('Checking your tickets…');
@@ -69,7 +69,10 @@ export function awayInvitation(options, choose, current, cancel) {
       add.className = 'hc-choose-category';
       body.append(add);
     }
-    actions.append(button('Back', cancel), button('Done', finish, true));
+    actions.append(
+      button(options.goal ? 'Maybe later' : 'Back', cancel),
+      button('Done', finish, true)
+    );
   }
   return section;
 }

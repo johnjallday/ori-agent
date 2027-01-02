@@ -1,7 +1,7 @@
 import { starterCopy } from './idea-starters.js';
 import { goalIdea } from './goal-ideas.js';
 import { filePlans, production } from './goal-plans.js';
-import { firstLook, portraitFor } from './category-first-look.js';
+import { firstLook, planAway, portraitFor } from './category-first-look.js';
 import { button, icon, node } from './personal-vault.js';
 
 export function goalsFor(category) {
@@ -162,6 +162,7 @@ export function chooseGoal(settings, name, other) {
     if (personal) body.append(button('Edit goal', custom));
     else body.append(goalIdea(settings, name, goal.key));
     if (returnTo) body.append(button('Back to findings', returnTo));
+    body.append(planAway({ ...settings, goal }, name, () => plan(goal, folder, returnTo)));
     actions.append(button('Other goals', menu), button('Done', finish, true));
   }
   menu();
