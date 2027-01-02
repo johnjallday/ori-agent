@@ -187,7 +187,7 @@ func (run session) checkSession(ctx context.Context, db queryRower, owner string
 	if run.chosen() && (!isScan(run.ID) || run.Selected[0].Proof != run.ID) {
 		return ErrChanged
 	}
-	if run.Criteria == nil && !run.chosen() {
+	if run.Criteria == nil && !run.chosen() && run.Categories == nil {
 		return nil
 	}
 	var active bool
@@ -205,7 +205,7 @@ func (s *Service) checkpoint(ctx context.Context, owner string, run session, sel
 	id := run.ID
 	const update = `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`
 	args := []any{status, data, owner, sel.Proof, id, path, sel.Contents}
-	if run.Criteria == nil && !run.chosen() {
+	if run.Criteria == nil && !run.chosen() && run.Categories == nil {
 		_, err := s.db.ExecContext(ctx, update, args...)
 		return err
 	}

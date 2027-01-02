@@ -82,6 +82,9 @@ func (s *Service) end(ctx context.Context, owner, id string) error {
 	}
 	if run.State != "complete" {
 		run.State, run.Ended = "interrupted", timestamp()
+		if err := releaseCategories(ctx, tx, run); err != nil {
+			return err
+		}
 	}
 	if err = archive(ctx, tx, owner, run); err != nil {
 		return err
@@ -172,7 +175,7 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v, err = View{}, ErrChanged
 		}
 	}()
-	v = View{Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review, Scan: isScan(live.ID)}
+	v = View{Unattended: live.Categories != nil, Revision: revision, State: live.State, Reason: live.Reason, KeepRunning: live.KeepRunning, Review: req.Review, Scan: isScan(live.ID)}
 	if live.ID != "" {
 		v.History = append(v.History, Review{live.ID, live.Started, live.Ended, live.State, live.Saved != nil})
 	}
@@ -225,6 +228,9 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	if err != nil {
 		return View{}, err
+	}
+	if v.Folders == nil {
+		v.Folders = []Folder{}
 	}
 	if scanReport && savedScan != "" {
 		var visit savedVisit

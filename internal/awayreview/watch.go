@@ -10,6 +10,7 @@ import (
 
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
+	"github.com/johnjallday/ori-agent/internal/homecategories"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
 
@@ -95,6 +96,7 @@ func (w *window) check(now time.Time, s sample) string {
 // Host work and native probes are independent. Only the worker holds a
 // finite reset permit, and only while it can read or persist a checkpoint.
 type Host struct {
+	Categories    func(context.Context, string) (homecategories.Boundary, string, error)
 	PickFolder    func(context.Context) (string, bool, error)
 	ChosenRoot    func(ctx context.Context, owner, path string) (filesearch.AwayRoot, error)
 	ScanManager   func(Requester) bool
@@ -149,8 +151,10 @@ func (s *Service) Close() {
 }
 
 type reviewResult struct {
-	err   error
-	ideas map[string][]int64
+	categories *categoryVisit
+	update     *homecategories.Document
+	err        error
+	ideas      map[string][]int64
 }
 
 func (s *Service) beginRead(ctx context.Context, owner string, run session) (chan reviewResult, context.CancelFunc) {
@@ -160,6 +164,9 @@ func (s *Service) beginRead(ctx context.Context, owner string, run session) (cha
 		result := reviewResult{err: s.review(work, owner, run)}
 		if result.err == nil && len(run.WorkspaceIdeas) > 0 {
 			result.ideas, result.err = s.collectIdeaRows(work, owner, run)
+		}
+		if result.err == nil && run.Categories != nil {
+			result.categories, result.update, result.err = s.reviewCategories(work, owner, run)
 		}
 		done <- result
 	}()
@@ -210,6 +217,19 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 			return
 		case result := <-done:
 			err := result.err
+			if run.Categories != nil && err == nil {
+				// A small tree can finish between input polls. Check once more
+				// before committing, while the reset permit is still held.
+				gate := s.host.Gate.Snapshot()
+				if ctx.Err() != nil || s.idle() < time.Since(started) || !gate.Known || gate.Fenced || s.host.Busy == nil || s.host.Busy() || gate.Active > gate.ReadRequests+1 || time.Since(cpu.last) > 5*time.Second {
+					w.set("paused", "Review interrupted. Resume when you’re heading out again.")
+					cancel()
+					done = nil
+					release()
+					return
+				}
+				run.Categories, run.update = result.categories, result.update
+			}
 			cancel()
 			done = nil
 			if errors.Is(err, errPriority) {
@@ -231,7 +251,7 @@ func (s *Service) watch(ctx context.Context, w *worker, owner string, run sessio
 			block = cpu.check(time.Now(), v)
 		case <-poll.C:
 		}
-		if run.Saved != nil && run.checkSession(ctx, s.db, owner) != nil {
+		if (run.Saved != nil || run.Categories != nil) && run.checkSession(ctx, s.db, owner) != nil {
 			// A resume in another process has taken over. Join and cancel
 			// even an in-flight read rather than waiting for its checkpoint.
 			w.set("paused", "Review changed. Check the current review.")

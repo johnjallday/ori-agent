@@ -12,6 +12,7 @@ import (
 	"github.com/johnjallday/ori-agent/internal/config"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/filesearchhttp"
+	"github.com/johnjallday/ori-agent/internal/homecategories"
 	"github.com/johnjallday/ori-agent/internal/learningmissionshttp"
 	"github.com/johnjallday/ori-agent/internal/namesearch"
 	"github.com/johnjallday/ori-agent/internal/onboarding"
@@ -99,6 +100,18 @@ func (b *ServerBuilder) initializeFileSearch() {
 					return b.sessionHandler.ChosenScanRoot(ctx, owner, path)
 				},
 				Assistant: b.awayAssistant,
+				Categories: func(ctx context.Context, owner string) (homecategories.Boundary, string, error) {
+					current, err := b.userProvider.CurrentUserID(ctx)
+					if err != nil || current != owner || !b.server.folderSearchReady() || b.personalAssistantService == nil {
+						return homecategories.Boundary{}, "", filesearch.ErrUnavailable
+					}
+					binding, _, err := b.personalAssistantService.ActiveLocalIdentity(ctx, owner)
+					if err != nil {
+						return homecategories.Boundary{}, "", err
+					}
+					boundary, err := b.sessionHandler.CategoryLookBoundary(homecategories.Scope(owner, binding.HQWorkspaceID, binding.AssistantID))
+					return boundary, digestOf(binding), err
+				},
 				ScanManager: func(actor awayreview.Requester) bool {
 					_, ok := b.scanManagerSettings(actor)
 					return ok

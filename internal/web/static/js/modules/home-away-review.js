@@ -1,3 +1,4 @@
+import { ticketDetails, awayLimits } from './category-away.js';
 import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { discoveryView, interestPreferences, workspaceIdeas } from './workspace-discovery.js';
@@ -263,12 +264,12 @@ export function awayPanel(host, control) {
     if (detail.textContent !== wait) detail.textContent = wait;
     detail.hidden = !wait;
   }
-  function display({ state, revision, reason, saved, scan }, delay = 3000) {
+  function display({ state, revision, reason, saved, scan, unattended }, delay = 3000) {
     if (scanButton) scanButton.hidden = false;
     if (collectionsButton) collectionsButton.hidden = false;
     const scanning = Boolean(scan && state !== 'complete');
     const poll = enabled(state);
-    current = { state, revision, scan };
+    current = { state, revision, scan, unattended };
     if (scan) state = undefined;
     const on = enabled(state);
     control.disabled = scanning;
@@ -327,6 +328,7 @@ export function awayPanel(host, control) {
   }
   function toggle() {
     if (!current?.scan && enabled(current?.state)) return request('pause', current.revision);
+    if (current?.unattended && current.state === 'paused') return request('report');
     if (!current?.scan && current?.state === 'paused')
       return request('resume', current.revision, { keepRunning: true });
     // A switch isn't permission to read folders. A new review still needs
@@ -341,6 +343,7 @@ export function awayPanel(host, control) {
     action = 'report',
     revision,
     {
+      categoryOffer,
       selected,
       offsets,
       keepRunning,
@@ -384,6 +387,7 @@ export function awayPanel(host, control) {
         revision,
         selected,
         ai,
+        category_offer: categoryOffer,
         saved_scan: savedScan,
         workspace_ideas: ideas?.length ? ideas : undefined,
         offsets,
@@ -458,12 +462,24 @@ export function awayPanel(host, control) {
       )
     );
     const selected = new Map();
+    let tickets;
+    if (view.category_offer && view.tickets?.length) {
+      const row = node('fieldset');
+      tickets = choice(row, 'Include pending category tickets');
+      row.append(
+        node('small', 'Local only · Pauses when you return. Change tickets in Categories.')
+      );
+      row.append(...view.tickets.map(ticketDetails));
+      host.append(row);
+    }
     const activate = button(
       'Activate Away Mode',
-      () => confirmScope(view, [...selected.values()], keepRunning, saved.current()),
+      () =>
+        confirmScope(view, [...selected.values()], keepRunning, saved.current(), tickets?.checked),
       true
     );
-    const saved = savedChoice(view.saved_scans, selected, activate);
+    const saved = savedChoice(view.saved_scans, selected, activate, tickets);
+    if (tickets) tickets.onchange = saved.update;
     activate.disabled = true;
     for (const folder of view.folders) {
       const { key, manager, problem, exclusions } = folder;
@@ -500,7 +516,7 @@ export function awayPanel(host, control) {
         button('Inspect saved records', () => request('records', view.revision))
       );
   }
-  function confirmScope(view, selected, keepRunning, savedScan) {
+  function confirmScope(view, selected, keepRunning, savedScan, tickets) {
     const policy = inputPolicy(keepRunning);
     const ideas = node('fieldset');
     const options = new Map();
@@ -523,6 +539,7 @@ export function awayPanel(host, control) {
       'Confirm this review',
       () =>
         request('activate', view.revision, {
+          categoryOffer: tickets ? view.category_offer : undefined,
           selected: selected.map(({ key, proof, contents, share }) => ({
             key,
             proof,
@@ -532,7 +549,7 @@ export function awayPanel(host, control) {
           workspaceIdeas: [...options].filter(([, input]) => input.checked).map(([key]) => key),
           ai: analysis.consent(),
           savedScan: savedScan && scanRef(savedScan),
-          keepRunning: policy.input.checked
+          keepRunning: !tickets && policy.input.checked
         }),
       true
     );
@@ -540,23 +557,48 @@ export function awayPanel(host, control) {
     const comparison = savedScan && savedSummary(savedScan, selected);
     host.replaceChildren(
       node('strong', 'Just this time'),
-      ...selected.map(f => node('p', describe(f))),
-      ...(comparison ? [comparison] : []),
-      node(
-        'p',
-        'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
-      ),
-      ...(options.size ? [ideas] : []),
-      analysis.row,
-      policy.label,
-      node(
-        'small',
-        'Start at low priority, even on battery. Ori waits if resources are low or other Ori work is running. Leave unchecked to wait for a quiet, plugged-in Mac and pause on input.'
-      ),
+      ...(tickets
+        ? [
+            node('strong', 'Category tickets'),
+            ...view.tickets.map(ticketDetails),
+            node(
+              'p',
+              awayLimits +
+                ' Findings are saved in Categories. Ori waits for a quiet, plugged-in Mac and pauses when you return.'
+            )
+          ]
+        : []),
+      ...(selected.length
+        ? [
+            node('strong', 'Managed folders'),
+            ...selected.map(f => node('p', describe(f))),
+            ...(comparison ? [comparison] : []),
+            node(
+              'p',
+              'Includes subfolders, except protected and excluded items. Ori saves local findings, short excerpts from approved text and progress until you forget them.'
+            ),
+            ...(options.size ? [ideas] : []),
+            analysis.row
+          ]
+        : []),
+      ...(tickets
+        ? []
+        : [
+            policy.label,
+            node(
+              'small',
+              'Start at low priority, even on battery. Ori waits if resources are low or other Ori work is running. Leave unchecked to wait for a quiet, plugged-in Mac and pause on input.'
+            )
+          ]),
       start,
       button('Cancel', () => configure(view, keepRunning))
     );
-    if (comparison) {
+    if (tickets) {
+      const heading = host.firstElementChild;
+      heading.tabIndex = -1;
+      heading.focus();
+      heading.scrollIntoView({ block: 'start' });
+    } else if (comparison) {
       comparison.tabIndex = -1;
       comparison.focus();
       comparison.scrollIntoView({ block: 'center' });
@@ -598,8 +640,11 @@ export function awayPanel(host, control) {
       actions.push(button('Scan files', () => openScanner()));
     } else if (!review && view.state === 'paused') {
       const policy = inputPolicy(view.keep_running);
+      if (view.unattended) policy.input.checked = false;
       actions.push(
-        policy.label,
+        view.unattended
+          ? node('small', 'Resume when you leave. Category tickets pause when you return.')
+          : policy.label,
         button(
           'Resume',
           () => request('resume', view.revision, { keepRunning: policy.input.checked }),
@@ -708,7 +753,16 @@ export function awayPanel(host, control) {
     );
     if (review) host.append(button('Latest report', () => request()));
     else if (view.state && !view.scan)
-      host.append(button('End review', () => request('dismiss', view.revision)));
+      host.append(
+        button(
+          view.unattended
+            ? view.state === 'complete'
+              ? 'Dismiss report'
+              : 'Cancel review'
+            : 'End review',
+          () => request('dismiss', view.revision)
+        )
+      );
     else if (!view.scan || view.state === 'complete')
       host.append(button('New review', () => request('view')));
   }

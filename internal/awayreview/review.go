@@ -275,11 +275,20 @@ func (s *Service) reviewFolder(ctx context.Context, owner string, run session, s
 }
 
 func (s *Service) forget(ctx context.Context, owner string) error {
+	run, err := s.load(ctx, owner)
+	if err != nil {
+		return err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if run.Categories != nil && run.State != "complete" {
+		if err := releaseCategories(ctx, tx, run); err != nil {
+			return err
+		}
+	}
 	for _, q := range []string{`DELETE FROM away_saved_links WHERE owner=?`, `DELETE FROM away_saved_scans WHERE owner=?`, `DELETE FROM away_connections WHERE owner=?`, `DELETE FROM away_sharing WHERE owner=?`, `DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_seen WHERE owner=?`, `DELETE FROM away_history WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`, `DELETE FROM away_epochs WHERE owner=?`} {
 		if _, err = tx.ExecContext(ctx, q, owner); err != nil {
 			return err

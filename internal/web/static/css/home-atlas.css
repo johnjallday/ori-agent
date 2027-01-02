@@ -240,7 +240,11 @@ body.home-command-page .home-command-main {
   box-shadow: var(--hc-shadow);
 }
 @media (max-width: 600px) {
-  /* Leave the account launcher clear of the last consent control on phones. */
+  /* Keep the floating launcher off the last consent control on phones. */
+  body:has(#homeHeadingOut:not([hidden]) #headingOutPanel:not([hidden]))
+    #personalAssistantLauncher {
+    visibility: hidden;
+  }
   .heading-out-panel:not([hidden]) {
     max-height: 37dvh;
     overscroll-behavior: contain;

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/johnjallday/ori-agent/internal/filesearch"
+	"github.com/johnjallday/ori-agent/internal/homecategories"
 )
 
 var ErrChanged = errors.New("review the folders and managers again")
@@ -41,6 +42,7 @@ type Selection struct {
 }
 
 type Request struct {
+	CategoryOffer  string             `json:"category_offer,omitempty"`
 	WorkspaceIdeas []string           `json:"workspace_ideas,omitempty"`
 	Collection     *CollectionRequest `json:"collection,omitempty"`
 	Definition     *Definition        `json:"definition,omitempty"`
@@ -83,32 +85,37 @@ type Folder struct {
 }
 
 type View struct {
-	WorkspaceIdeas []WorkspaceIdea `json:"workspace_ideas,omitempty"`
-	Suggesting     bool            `json:"suggesting,omitempty"`
-	Collections    []Collection    `json:"collections,omitempty"`
-	Collection     *CollectionView `json:"collection,omitempty"`
-	SavedScans     []Definition    `json:"saved_scans,omitempty"`
-	Choice         *FolderPreview  `json:"choice,omitempty"`
-	Matches        *ScanMatches    `json:"matches,omitempty"`
-	Help           *ScanHelp       `json:"help,omitempty"`
-	Scan           bool            `json:"scan,omitempty"`
-	LastScan       string          `json:"last_scan,omitempty"`
-	References     *ReferenceIndex `json:"references,omitempty"`
-	Discovery      *Discovery      `json:"discovery,omitempty"`
-	History        []Review        `json:"history,omitempty"`
-	Pending        int             `json:"pending,omitempty"`
-	Review         string          `json:"review,omitempty"`
-	AI             *AIView         `json:"ai,omitempty"`
-	Revision       string          `json:"revision"`
-	Folders        []Folder        `json:"folders"`
-	State          string          `json:"state,omitempty"`
-	Reason         string          `json:"reason,omitempty"`
-	Saved          bool            `json:"saved,omitempty"`
-	Records        bool            `json:"records,omitempty"`
-	KeepRunning    bool            `json:"keep_running,omitempty"`
+	CategoryOffer  string                      `json:"category_offer,omitempty"`
+	Tickets        []homecategories.TicketView `json:"tickets,omitempty"`
+	Unattended     bool                        `json:"unattended,omitempty"`
+	WorkspaceIdeas []WorkspaceIdea             `json:"workspace_ideas,omitempty"`
+	Suggesting     bool                        `json:"suggesting,omitempty"`
+	Collections    []Collection                `json:"collections,omitempty"`
+	Collection     *CollectionView             `json:"collection,omitempty"`
+	SavedScans     []Definition                `json:"saved_scans,omitempty"`
+	Choice         *FolderPreview              `json:"choice,omitempty"`
+	Matches        *ScanMatches                `json:"matches,omitempty"`
+	Help           *ScanHelp                   `json:"help,omitempty"`
+	Scan           bool                        `json:"scan,omitempty"`
+	LastScan       string                      `json:"last_scan,omitempty"`
+	References     *ReferenceIndex             `json:"references,omitempty"`
+	Discovery      *Discovery                  `json:"discovery,omitempty"`
+	History        []Review                    `json:"history,omitempty"`
+	Pending        int                         `json:"pending,omitempty"`
+	Review         string                      `json:"review,omitempty"`
+	AI             *AIView                     `json:"ai,omitempty"`
+	Revision       string                      `json:"revision"`
+	Folders        []Folder                    `json:"folders"`
+	State          string                      `json:"state,omitempty"`
+	Reason         string                      `json:"reason,omitempty"`
+	Saved          bool                        `json:"saved,omitempty"`
+	Records        bool                        `json:"records,omitempty"`
+	KeepRunning    bool                        `json:"keep_running,omitempty"`
 }
 
 type session struct {
+	Categories        *categoryVisit `json:",omitempty"`
+	update            *homecategories.Document
 	IdeaRows          map[string][]int64 `json:",omitempty"`
 	WorkspaceIdeas    []string           `json:",omitempty"`
 	persisted         string             // last durable snapshot for compare-and-swap across workers
@@ -190,6 +197,11 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if run.update != nil {
+		if _, err := homecategories.SaveTo(ctx, tx, run.Categories.Scope, *run.update); err != nil {
+			return ErrChanged
+		}
+	}
 	if run.persisted == "" && run.Saved != nil {
 		if err := run.bindSaved(ctx, tx, owner); err != nil {
 			return err
@@ -234,6 +246,7 @@ func (s *Service) persist(ctx context.Context, owner string, run *session, compl
 	}
 	if err == nil {
 		run.persisted = string(data)
+		run.update = nil
 	}
 	return err
 }
@@ -269,6 +282,10 @@ func (s *Service) Do(ctx context.Context, owner string, r Request) (View, error)
 // Chat starts and their one-use decisions share the ordinary review lock.
 func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirmed time.Time) (View, error) {
 	var v View
+	categories := r.CategoryOffer != ""
+	if categories && (r.Action != "activate" || r.KeepRunning || r.SavedScan != nil) {
+		return v, ErrChanged
+	}
 	if r.WorkspaceIdeas != nil && (r.Action != "activate" || r.SavedScan != nil || len(r.WorkspaceIdeas) > len(keys)) {
 		return v, ErrChanged
 	}
@@ -336,6 +353,10 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		} else {
 			run.State, run.Reason = "paused", "Ori restarted. Resume this review when you’re ready."
 		}
+	}
+	v.Unattended = run.Categories != nil
+	if v.Unattended && r.KeepRunning {
+		return v, ErrChanged
 	}
 	v.Scan = isScan(run.ID)
 	if scanCommand && (!v.Scan || r.Review != run.ID) {
@@ -410,7 +431,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	case "summary":
 		// Bind the toolbar switch to the displayed session without looking
 		// up folders or exposing names, managers or findings to Today.
-		v = View{Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning, Scan: isScan(run.ID)}
+		v = View{Unattended: run.Categories != nil, Revision: s.revision, State: run.State, Reason: run.Reason, KeepRunning: run.KeepRunning, Scan: isScan(run.ID)}
 		err = s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM away_coverage WHERE owner=? UNION ALL SELECT 1 FROM away_history WHERE owner=?)`, owner, owner).Scan(&v.Saved)
 		return v, err
 	case "records", "view":
@@ -425,7 +446,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		if run.ID != "" && (run.State != "complete" || (!scan && !v.Scan)) {
 			return v, ErrChanged
 		}
-		if (s.worker != nil && s.worker.id != run.ID) || (!chosenStart && len(r.Selected) == 0) || len(r.Selected) > len(keys) {
+		if (s.worker != nil && s.worker.id != run.ID) || (!chosenStart && !categories && len(r.Selected) == 0) || len(r.Selected) > len(keys) {
 			return v, ErrChanged
 		}
 		seen := map[string]bool{}
@@ -468,6 +489,11 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		}
 		if savedStart {
 			run.Saved = &savedVisit{Definition: Definition{ScanRef: *r.SavedScan}}
+		}
+		if categories {
+			if err := s.claimCategories(ctx, owner, &run, r.CategoryOffer); err != nil {
+				return v, err
+			}
 		}
 		if err = s.persist(ctx, owner, &run, previous); err != nil {
 			return v, err
@@ -556,7 +582,12 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 		}
 		// A second process cannot see our in-memory worker. A unique claim
 		// makes identical resumes invalidate the previous worker's CAS too.
-		if run.Criteria != nil || run.chosen() {
+		if run.Categories != nil {
+			if err := s.claimCategories(ctx, owner, &run, ""); err != nil {
+				return v, err
+			}
+		}
+		if run.Criteria != nil || run.chosen() || run.Categories != nil {
 			run.Claim = uuid.NewString()
 		}
 		run.State, run.Reason, run.KeepRunning = "waiting", "Checking this Mac.", scanCommand || r.KeepRunning
@@ -624,6 +655,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	if scanCommand {
 		return s.scanOptions(ctx, owner, run)
 	}
+	v.Unattended = run.Categories != nil
 	v.Scan = isScan(run.ID)
 	if v.AI, err = s.aiView(ctx, owner, run); err != nil {
 		return View{}, err
@@ -634,6 +666,7 @@ func (s *Service) doLocked(ctx context.Context, owner string, r Request, confirm
 	}
 	if run.ID == "" {
 		if !v.Records && r.Action != "records" {
+			s.offerCategories(ctx, owner, &v)
 			v.SavedScans, err = s.savedScans(ctx, owner)
 			if err != nil {
 				return View{}, err
