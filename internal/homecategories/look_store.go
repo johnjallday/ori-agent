@@ -38,8 +38,21 @@ func (d *Document) reconcileLooks() {
 	}
 }
 
+// A running review must not publish over a more recent foreground choice.
+// Pending tickets keep their independent scope until withdrawal or activation.
+func (d *Document) supersedeRun(name string) {
+	if d.Away[name].Run != "" {
+		delete(d.Away, name)
+	}
+}
+
+func (d *Document) ForgetLook(name string) {
+	d.supersedeRun(name)
+	delete(d.Looks, name)
+}
+
 func (d *Document) RememberLook(b Boundary, l Look) {
-	delete(d.Away, b.Category)
+	d.supersedeRun(b.Category)
 	if d.Looks == nil {
 		d.Looks = make(map[string]SavedLook)
 	}
@@ -51,7 +64,7 @@ func (d *Document) Dismiss(name, id string) error {
 	if !ok || id == "" || !slices.ContainsFunc(saved.Snapshot.Rows, func(row Finding) bool { return row.ID == id }) {
 		return ErrEdit
 	}
-	delete(d.Away, name)
+	d.supersedeRun(name)
 	if d.Dismissals == nil {
 		d.Dismissals = make(map[string]map[string]bool)
 	}
@@ -120,10 +133,20 @@ func (d *Document) Recheck(ctx context.Context, b Boundary) bool {
 			info, err := b.CurrentInfo(row.Location)
 			if err != nil || info.ModTime().UnixNano() != stamp {
 				// A changed listing no longer supports its types or counts.
-				// Keep only the identity needed to check unaffected children.
+				// Keep the identity for unaffected children. A software idea
+				// may still have a separately verifiable, previously seen
+				// marker. Replay that fixed name without listing the folder.
 				removed = true
-				row = Finding{Location: row.Location}
+				current := Finding{Location: row.Location}
 				delete(l.Stamps, row.ID)
+				if err == nil && categoryKind(b.Category) == "software" {
+					if marker, found := b.projectMarker(row); found {
+						current.Git = row.Git
+						current.Reasons = []string{marker.Label + " (" + marker.Name + ")"}
+						l.Stamps[row.ID] = info.ModTime().UnixNano()
+					}
+				}
+				row = current
 			}
 		}
 		if hidden[row.ID] {

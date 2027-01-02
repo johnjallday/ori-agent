@@ -52,10 +52,10 @@ type GuideFocus struct {
 func focusFor(category string) *GuideFocus {
 	switch categoryKind(category) {
 	case "music":
-		if strings.EqualFold(strings.Join(strings.Fields(category), " "), "Music Production") {
+		if Production(category) {
 			return &GuideFocus{"Are you currently working on these projects?", []string{"Yes", "Some of them", "No"}}
 		}
-		return &GuideFocus{"Are you recording your own music or working on client projects?", []string{"My own music", "Client work", "A mix of both"}}
+		return &GuideFocus{"What brings you to these folders?", []string{"Listening", "My own music", "Client work", "A mix of these"}}
 	case "video":
 		return &GuideFocus{"Are you producing a recurring series?", []string{"Yes, one series", "Separate productions", "A mix of both"}}
 	case "software":

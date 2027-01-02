@@ -72,6 +72,7 @@ type evidence struct {
 	rule    clues
 	general bool
 	markers []string
+	formats map[string]bool
 	types   map[string]int
 }
 
@@ -88,6 +89,10 @@ func (e *evidence) observe(row *Finding, name string, dir bool) {
 	marker, found := folderdigest.MatchMarker(name, dir)
 	if found && (e.general || (e.rule.shape != "" && marker.Shape == e.rule.shape)) {
 		if marker.Shape == folderdigest.ShapeAudio && marker.ProjectFormat != "" {
+			if e.formats == nil {
+				e.formats = make(map[string]bool)
+			}
+			e.formats[marker.ProjectFormat] = true
 			row.Recording = true
 		}
 		label := marker.Label + " (" + marker.Name + ")"

@@ -113,8 +113,9 @@ export function starterCopy(idea) {
 }
 
 export function starterRows(ideas, category) {
+  if (category)
+    return ideas.filter(i => i.category === category && (titles[i.kind] || i.kind === 'plan'));
   const starters = ideas.filter(i => titles[i.kind]);
-  if (category) return starters.filter(i => i.category === category);
   const confirmed = [...new Set(starters.filter(i => i.confirmed).map(i => i.category))];
   return Object.keys(titles)
     .map((kind, n) =>

@@ -87,6 +87,16 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
     expect(
       calls.filter(a => !['open', 'navigation', 'look-open', 'ideas', 'away-summary'].includes(a))
     ).toEqual([]);
+    await press('Preview Music Production Base');
+    await expect(button('Review setup')).toBeVisible();
+    await press('Dismiss idea');
+    await expect(dialog).toContainText('Dismissed in Ideas.');
+    await expect(button('Review setup')).toHaveCount(0);
+    await press('See a starting plan');
+    await expect(dialog.locator('ol li')).toHaveCount(3);
+    await press('Back to findings');
+    await expect(button('See a starting plan')).toBeVisible();
+    expect(calls.filter(a => a.includes('music-base') || a === 'look-start')).toHaveLength(0);
     return;
   }
   await open();

@@ -22,31 +22,40 @@ export function goalIdea(settings, category, key, back) {
         choices: shelf?.choices
       }
     });
+  function offerPlan() {
+    if (key === 'music' && back)
+      controls.append(button('See a starting plan', () => settings.plan('', back)));
+  }
   function unavailable() {
-    if (active())
-      controls.replaceChildren(
-        node('small', 'Ideas changed or are unavailable. Reopen Categories to check again.')
-      );
+    if (!active()) return;
+    if (back && controls.closest('.hc-goal-preview')) return back();
+    controls.replaceChildren(
+      node('small', 'Ideas changed or are unavailable. Reopen Categories to check again.')
+    );
+    offerPlan();
   }
   async function check(idea, next) {
     try {
       const fresh = await read(idea.id);
-      if (active() && fresh.id === idea.id) await next(fresh);
+      if (fresh.id !== idea.id) return unavailable();
+      if (active()) await next(fresh);
     } catch {
       unavailable();
     }
   }
   async function decide(idea, decision) {
-    controls.inert = true;
+    const region = controls.closest('.hc-goal-preview') || controls;
+    region.inert = true;
     try {
       await read(idea.id, decision);
       invalidateIdeas();
       window.OriAssistantIdeas?.clearStarters();
+      if (active() && decision === 'dismiss' && idea.music && back) return back();
       if (active()) await load(true);
     } catch {
       unavailable();
     } finally {
-      controls.inert = false;
+      region.inert = false;
     }
   }
   function preview(idea) {
@@ -78,6 +87,7 @@ export function goalIdea(settings, category, key, back) {
       controls.replaceChildren();
       if (!idea) {
         controls.append(node('small', 'Dismissed in Ideas.'));
+        offerPlan();
         return;
       }
       if (idea.music && !controls.closest('.hc-goal-preview')) {

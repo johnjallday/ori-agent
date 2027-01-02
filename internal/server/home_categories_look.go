@@ -164,8 +164,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		}
 		write = true
 	case "look-forget":
-		delete(d.Looks, req.Category)
-		delete(d.Away, req.Category)
+		d.ForgetLook(req.Category)
 		write = true
 	case "look-browse":
 		var parent homecategories.Location
@@ -200,7 +199,6 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 				expired()
 				return
 			}
-			boundary.StampListings = true
 			approved = roots
 		}
 		boundary.CheckGit = req.CheckGit

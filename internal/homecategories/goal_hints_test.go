@@ -80,7 +80,7 @@ func TestGoalSelectionChecksExclusionsBeforeProjectEvidence(t *testing.T) {
 }
 
 func TestGoalRecordingNeedsCurrentProjectEvidence(t *testing.T) {
-	b := Boundary{Home: t.TempDir(), Scope: "owner", Category: "Music Production", StampListings: true}
+	b := Boundary{Home: t.TempDir(), Scope: "owner", Category: "Music Production"}
 	file := writeClue(t, b.Home, "Session/take.rpp", "")
 	writeClue(t, b.Home, "Session/demo.wav", "")
 	root := b.location(filepath.Dir(file))
@@ -103,5 +103,22 @@ func TestGoalRecordingNeedsCurrentProjectEvidence(t *testing.T) {
 	look, err = b.Inspect(t.Context(), []Location{b.location(root.Path)})
 	if err != nil || len(look.Rows) != 1 || look.Rows[0].Recording || len(look.Matches()) != 1 {
 		t.Fatal("ordinary audio treated as recording project", look, err)
+	}
+}
+
+func TestGoalRecordingOmitsAutomaticBackupButRespectsSelectedRoot(t *testing.T) {
+	b := Boundary{Home: t.TempDir(), Scope: "owner", Category: "Music Production"}
+	song := writeClue(t, b.Home, "Song/Song.als", "")
+	backup := writeClue(t, b.Home, "Song/Backup/old.als", "")
+	writeClue(t, b.Home, "Song/Backup/Nested/take.rpp", "")
+	for _, file := range []string{song, backup} {
+		root := b.location(filepath.Dir(file))
+		look, err := b.Inspect(t.Context(), []Location{root})
+		if err != nil || len(look.Rows) == 0 || !look.Rows[0].Recording || look.Rows[0].Location != root {
+			t.Fatal(look, err)
+		}
+		if file == song && (len(look.Rows) != 1 || look.Omitted == 0) {
+			t.Fatal("automatic backup or its descendants included", look)
+		}
 	}
 }

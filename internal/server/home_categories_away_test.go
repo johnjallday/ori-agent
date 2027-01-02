@@ -90,6 +90,20 @@ func TestCategoryAwayQueueRequiresCurrentExplicitChoices(t *testing.T) {
 		t.Fatal("foreground retargeted ticket")
 	}
 	look["category"] = "Music"
+	look["goal"] = "find"
+	look["picks"] = []any{choice("Documents")}
+	for _, action := range []string{"look-start", "look-dismiss", "look-forget"} {
+		result := call(action, 200)
+		req["revision"] = result["look_revision"]
+		if fmt.Sprint(result["tickets"]) != fmt.Sprint([]any{ticket}) {
+			t.Fatal(action, "changed the pending ticket", result)
+		}
+		if action == "look-start" {
+			look["finding"] = result["look"].(map[string]any)["rows"].([]any)[0].(map[string]any)["id"]
+		}
+	}
+	look = map[string]any{"category": "Music"}
+	req["look"] = look
 	look["ticket"] = "forged"
 	call("away-withdraw", 409)
 	look["ticket"] = ticket["id"]
