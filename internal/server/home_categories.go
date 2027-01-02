@@ -110,8 +110,17 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			items := make([]entry, 0, len(d.Review.Categories))
 			for _, name := range d.Review.Categories {
-				// Use the same saved evidence as the Findings sheet without
-				// scanning, contacting a model or opening a directory in Places.
+				// Away results can arrive without an open sheet. Verify them
+				// before showing a count, without a new listing or model call.
+				if d.Looks[name].Snapshot.Stamps != nil {
+					b, err := s.Handlers.Session.CategoryLookBoundary(scope)
+					if err != nil {
+						delete(d.Looks, name)
+					} else {
+						b.Category = name
+						d.Recheck(ctx, b)
+					}
+				}
 				items = append(items, entry{Name: name, Count: counts[name], Findings: len(d.VisibleLook(name).Matches())})
 			}
 			orihttp.Success(w, map[string]any{"categories": items})

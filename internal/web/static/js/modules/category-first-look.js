@@ -603,7 +603,7 @@ export function firstLook(settings, initial, queue) {
         gaps.append(node('small', 'Showing the first ' + look.gaps.length + ' omissions.'));
       body.append(gaps);
     }
-    body.append(planAway(settings, category, () => show({ look, matches: indices })));
+    body.append(planAway(settings, category, () => open(category)));
     const tools = node('div', '', 'hc-bar hc-overview');
     const forget = button('Forget findings', () => {
       screen(

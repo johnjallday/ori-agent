@@ -50,7 +50,18 @@ export function reportLead(view) {
     0
   );
   const summary = n ? `${n} decision${n === 1 ? '' : 's'} waiting` : 'No decisions waiting';
-  lead.append(node('p', `${summary} · ${checked} checked`));
+  const categories = view.category_results?.length || 0;
+  const scope = categories
+    ? categories + (categories === 1 ? ' category ticket' : ' category tickets')
+    : '';
+  lead.append(
+    node(
+      'p',
+      [summary, checked || !categories ? checked + ' checked' : '', scope]
+        .filter(Boolean)
+        .join(' · ')
+    )
+  );
   return lead;
 }
 

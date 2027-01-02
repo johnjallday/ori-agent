@@ -12,7 +12,7 @@ import (
 
 // schemaVersion is the current database schema version.
 // Increment this when adding new migrations.
-const schemaVersion = 142
+const schemaVersion = 143
 
 // migrate runs all pending migrations to bring the database up to the current schema.
 func (db *DB) migrate(ctx context.Context) error {
@@ -538,6 +538,12 @@ func (db *DB) runMigration(ctx context.Context, version int) error {
 	case 142:
 		_, err := db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS home_categories (
 			scope TEXT PRIMARY KEY, revision TEXT NOT NULL, document TEXT NOT NULL)`)
+		return err
+	case 143:
+		_, err := db.ExecContext(ctx, `ALTER TABLE away_history ADD COLUMN categories TEXT NOT NULL DEFAULT ''`)
+		if isDuplicateColumnError(err) {
+			return nil
+		}
 		return err
 	default:
 		return fmt.Errorf("unknown migration version: %d", version)

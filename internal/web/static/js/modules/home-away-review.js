@@ -1,4 +1,4 @@
-import { ticketDetails, awayLimits } from './category-away.js';
+import { ticketDetails, awayLimits, categoryResults } from './category-away.js';
 import { node, button, post, depth, openAwayFiles, onAwayChange } from './away-file.js';
 import { historyPicker, reportLead, coverage, decisionSection, roomLink } from './away-report.js';
 import { discoveryView, interestPreferences, workspaceIdeas } from './workspace-discovery.js';
@@ -250,6 +250,9 @@ export function awayPanel(host, control) {
     else summary(null, true);
   }
   document.addEventListener('file-scan-changed', invalidate);
+  document.addEventListener('home-categories:changed', () => {
+    if (reportOpen) refresh();
+  });
   onAwayChange(invalidate);
   // A status poll never requests folder details. It outlives the open panel,
   // but must not overwrite a newer command or a different tab's revision.
@@ -416,6 +419,11 @@ export function awayPanel(host, control) {
           target.scrollIntoView({ block: 'center' });
         }
       }
+      if (view.unattended && view.state === 'complete' && !target) {
+        const hq = activeHQ();
+        if (hq)
+          document.dispatchEvent(new CustomEvent('category-ideas:changed', { detail: { hq } }));
+      }
       if (view.saved)
         host.append(
           button('Forget Away records', () => {
@@ -428,7 +436,7 @@ export function awayPanel(host, control) {
             host.replaceChildren(
               node(
                 'p',
-                'End this review and remove saved scans, smart collections, all Away findings, learning settings, preferences and progress? Your files stay where they are.'
+                'End this review and remove saved scans, smart collections, Away reports, managed findings, settings and progress? Category findings are kept separately in Categories. Your files stay where they are.'
               ),
               forget,
               button('Cancel', () => request())
@@ -604,6 +612,36 @@ export function awayPanel(host, control) {
       comparison.scrollIntoView({ block: 'center' });
     } else start.focus();
   }
+  async function openTicket(view, row, ideas) {
+    const hq = activeHQ();
+    const opened = generation;
+    try {
+      const current = await post({ action: 'history', review: view.review });
+      if (opened !== generation) return;
+      if (
+        !hq ||
+        hq !== activeHQ() ||
+        !current.category_results?.some(
+          item => item.category === row.category && item.revision === row.revision
+        )
+      )
+        return refresh();
+      if (ideas) {
+        if (!window.OriAssistantIdeas?.home(hq)) return refresh();
+        window.OriAssistantIdeas.open(
+          hq,
+          document.getElementById('personalAssistantLauncher'),
+          row.category
+        );
+      } else {
+        const { openCategories } = await import('./home-categories.js');
+        if (opened !== generation || hq !== activeHQ()) return;
+        openCategories(hq, { ticket: row });
+      }
+    } catch {
+      if (opened === generation) await refresh();
+    }
+  }
   function report(view, records) {
     const reason = node(
       'p',
@@ -739,6 +777,9 @@ export function awayPanel(host, control) {
       reportLead(view),
       reason,
       ...actions,
+      ...(view.category_results?.length
+        ? [categoryResults(view.category_results, (row, ideas) => openTicket(view, row, ideas))]
+        : []),
       ...(showIdeas ? [ideaSection(view, refresh, stop)] : []),
       historyPicker(view, review, select),
       referenceEntry(view, host, refresh, openScanner),

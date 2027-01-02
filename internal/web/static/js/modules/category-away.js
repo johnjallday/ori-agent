@@ -1,4 +1,5 @@
 import { button, node } from './personal-vault.js';
+import { button as awayButton } from './away-file.js';
 
 export function ticketDetails(ticket) {
   const card = node('section', '', 'hc-away-ticket');
@@ -65,6 +66,35 @@ export function awayInvitation(options, choose, current, cancel) {
       body.append(add);
     }
     actions.append(button('Back', cancel), button('Done', finish, true));
+  }
+  return section;
+}
+
+export function categoryResults(rows, open) {
+  const section = node('section', '', 'away-section');
+  section.setAttribute('aria-label', 'Category tickets');
+  section.append(node('h3', 'Category tickets'));
+  for (const row of rows) {
+    const card = node('article', '', 'hc-away-ticket');
+    card.append(node('strong', row.category + ' · ' + row.status));
+    if (row.reason) card.append(node('small', row.reason));
+    if (row.revision) {
+      card.append(
+        node(
+          'span',
+          row.findings
+            ? row.findings + (row.findings === 1 ? ' finding' : ' findings')
+            : 'No matches'
+        )
+      );
+      const findings = awayButton('View findings', () => open(row, false));
+      findings.setAttribute('aria-label', 'View findings for ' + row.category);
+      card.append(
+        findings,
+        awayButton('Ideas for ' + row.category, () => open(row, true))
+      );
+    }
+    section.append(card);
   }
   return section;
 }

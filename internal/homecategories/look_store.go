@@ -95,7 +95,7 @@ func (d *Document) Recheck(ctx context.Context, b Boundary) bool {
 	allowed := map[string]bool{}
 	removed := false
 	roots := slices.DeleteFunc(l.Roots, func(root Location) bool {
-		if ctx.Err() != nil || !b.current(root, "") {
+		if ctx.Err() != nil || !b.current(root, "") || (l.Stamps != nil && !(Ticket{Excluded: saved.Excluded}).Available(b, root)) {
 			removed = true
 			return true
 		}
@@ -116,6 +116,16 @@ func (d *Document) Recheck(ctx context.Context, b Boundary) bool {
 			continue
 		}
 		allowed[row.Path] = true
+		if stamp, ok := l.Stamps[row.ID]; ok {
+			info, err := b.CurrentInfo(row.Location)
+			if err != nil || info.ModTime().UnixNano() != stamp {
+				// A changed listing no longer supports its types or counts.
+				// Keep only the identity needed to check unaffected children.
+				removed = true
+				row = Finding{Location: row.Location}
+				delete(l.Stamps, row.ID)
+			}
+		}
 		if hidden[row.ID] {
 			// Keep the folder in the internal chain for checking its children,
 			// without retaining evidence or a possible workspace match.
@@ -176,6 +186,7 @@ func (d Document) VisibleLook(name string) *Look {
 		}
 	}
 	l.Proofs = nil
+	l.Stamps = nil
 	return &l
 }
 

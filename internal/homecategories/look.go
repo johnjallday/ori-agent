@@ -211,6 +211,7 @@ type Finding struct {
 }
 
 type Look struct {
+	Stamps   map[string]int64     `json:",omitempty"`
 	Reviewed int                  `json:"reviewed"`
 	Proofs   map[string]linkProof `json:",omitempty"`
 	Roots    []Location           `json:"roots"`
@@ -276,6 +277,17 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		return
 	}
 	defer func() { _ = dir.Close() }()
+	if w.shared != nil {
+		info, err := dir.Stat(".")
+		if err != nil {
+			w.gap(loc.Path, "Folder changed")
+			return
+		}
+		if w.Stamps == nil {
+			w.Stamps = map[string]int64{}
+		}
+		w.Stamps[loc.ID] = info.ModTime().UnixNano()
+	}
 	entries, more, err := w.shared.read(loc, dir, w.remaining)
 	if err != nil {
 		w.gap(loc.Path, "Couldn’t list folder")

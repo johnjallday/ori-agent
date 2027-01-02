@@ -58,7 +58,11 @@ func archive(ctx context.Context, tx *sql.Tx, owner string, run session) error {
 			return err
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria,saved_scan) VALUES(?,?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria), string(saved))
+	categories, err := run.categoryArchive()
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO away_history(owner,run,started,ended,outcome,folders,criteria,saved_scan,categories) VALUES(?,?,?,?,?,?,?,?,?)`, owner, run.ID, run.Started, run.Ended, run.State, string(data), string(criteria), string(saved), categories)
 	return err
 }
 
@@ -219,8 +223,8 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 	}
 	v.References = &ReferenceIndex{Incomplete: v.History[selected].Outcome != "complete"}
 	v.Saved = true
-	var raw, savedScan string
-	err = s.db.QueryRowContext(ctx, `SELECT folders,saved_scan FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw, &savedScan)
+	var raw, savedScan, categories string
+	err = s.db.QueryRowContext(ctx, `SELECT folders,saved_scan,categories FROM away_history WHERE owner=? AND run=?`, owner, v.Review).Scan(&raw, &savedScan, &categories)
 	if errors.Is(err, sql.ErrNoRows) && v.Review == live.ID {
 		v.Folders, err = snapshot(ctx, s.db, owner, live)
 	} else if err == nil {
@@ -412,6 +416,11 @@ func (s *Service) history(ctx context.Context, owner string, live session, req R
 			v.WorkspaceIdeas, err = s.workspaceIdeas(ctx, owner, live, v.Folders)
 		}
 		if err != nil {
+			return View{}, err
+		}
+	}
+	if !v.Scan || req.Review != "" {
+		if err := s.categoryReport(ctx, owner, &v, live, categories, v.History[selected].Outcome); err != nil {
 			return View{}, err
 		}
 	}
