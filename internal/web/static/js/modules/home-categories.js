@@ -1,5 +1,6 @@
 import { reviewProviderMemory } from './memory-provider.js';
 import { firstLook, lookInvitation } from './category-first-look.js';
+import { interests } from './category-goals.js';
 import { categoryIdeas } from './category-ideas.js';
 import { categoryRequest } from './category-places.js';
 import { prepareVisit } from './base-place.js';
@@ -452,7 +453,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
       const { model, review, options } = preview;
       const { folders, limit, retry_limit: retryLimit, categories = [], examples = [] } = options;
       screen(
-        matching ? 'Match folders' : 'Discover categories',
+        matching ? 'Suggest folder groups' : 'Discover categories',
         matching
           ? 'Review this separate request. Your Assistant will suggest matches only to checked categories. You decide which matches to apply.'
           : 'Choose folder names to send for category ideas. Your Assistant won’t assign any folders.'
@@ -786,29 +787,13 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
   }
 
   function showSavedIdeas(labels, previous) {
-    screen(
-      'Categories saved',
-      'These names are saved on this device. Your folders and Assistant memory are unchanged.'
-    );
-    const chips = node('div', '', 'hc-examples hc-kept');
-    for (const label of labels) chips.append(node('span', label));
-    const next = node('section');
-    next.append(
-      node('h3', 'Match folders'),
-      node(
-        'small',
-        'Ask your Assistant to suggest where ungrouped folders belong. You choose which matches to keep.'
-      )
-    );
-    body.append(
-      chips,
-      invitation(labels, () => showSavedIdeas(labels, previous)),
-      next
-    );
-    actions.append(
-      button('View categories', back),
-      button('Match folders', () => refine({ matching: true, approved: labels, previous })),
-      button('Done', finish, true)
+    if (!dialog.open) return;
+    const names = labels.filter(name => saved.confirmed?.includes(name));
+    if (!names.length) return back();
+    const again = () => showSavedIdeas(labels, previous);
+    const manage = () => review(saved, { approved: names, previous });
+    interests(lookOptions(), names, manage, name =>
+      firstLook({ ...lookOptions(), back: again }, name)
     );
   }
 
@@ -948,7 +933,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
       add.prepend(icon('plus'));
       tools.append(
         add,
-        button('Match folders', () => refine({ matching: true, approved: [name] }))
+        button('Suggest folder groups', () => refine({ matching: true, approved: [name] }))
       );
     } else {
       tools.append(button('Choose locations', choose));
@@ -979,7 +964,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     actions.append(all, button('Done', finish, true));
   }
 
-  function groupRow(name, members, focused = false) {
+  function groupRow(name, members, focused = false, matching) {
     const group = node('section');
     const bar = node('div', '', 'hc-bar');
     bar.append(
@@ -1023,7 +1008,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
       assistant.className = 'hc-refine';
       bar.append(assistant);
       if (saved.categories.length)
-        bar.append(button('Match folders', () => refine({ matching: true })));
+        bar.append(button('Suggest folder groups', () => refine({ matching: true, ...matching })));
       group.append(node('small', 'Where do these belong? You can leave any of them ungrouped.'));
     }
     for (const f of members) {
@@ -1091,7 +1076,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     actions.append(button('Save sharing', () => share([...names], [...ids]), true));
   }
 
-  function review(result) {
+  function review(result, matching) {
     saved = result;
     homeLocations = result.home_locations || [];
     selected.clear();
@@ -1163,7 +1148,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     if (result.can_undo) tools.append(button('Undo', () => edit({ kind: 'undo' })));
     body.append(tools);
     const ungrouped = folders.filter(f => !f.category);
-    if (ungrouped.length) groupRow('', ungrouped);
+    if (ungrouped.length) groupRow('', ungrouped, false, matching);
     for (const name of categories)
       groupRow(
         name,

@@ -2118,3 +2118,55 @@
 .hc-away-ticket button {
   justify-self: start;
 }
+
+/* The title receives focus for announcements on each screen change. */
+.pv-sheet.home-categories h2[tabindex="-1"]:focus {
+  outline: none;
+}
+.home-categories .pv-eyebrow {
+  overflow-wrap: anywhere;
+}
+.hc-options {
+  display: grid;
+  gap: 0.6rem;
+  margin-block: 1rem;
+}
+.hc-interests {
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+}
+.home-categories button.hc-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  min-height: 4.5rem;
+  padding: 0.85rem;
+  background: var(--pv-surface);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.home-categories button.hc-option:hover {
+  background: var(--pv-mild);
+  border-color: var(--pv-accent);
+}
+.hc-option i {
+  display: grid;
+  place-items: center;
+  font-size: 1.2rem;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 10px;
+  color: var(--pv-gold);
+  background: var(--pv-honey);
+}
+.hc-option:nth-child(3n + 2) i {
+  color: light-dark(#793e8d, #e0b7f8);
+  background: #ad78cd22;
+}
+.hc-option:nth-child(3n) i {
+  color: var(--pv-accent);
+  background: var(--pv-mild);
+}
+.hc-option small {
+  font-weight: 400;
+  margin-top: 0.22rem;
+}

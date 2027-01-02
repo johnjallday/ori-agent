@@ -71,7 +71,7 @@ function invitationCopy(name, reviewed) {
   }
 }
 
-function portraitFor(hq) {
+export function portraitFor(hq) {
   const portrait = node('span', '', 'hc-portrait');
   portrait.setAttribute('aria-hidden', 'true');
   const assistant = window.PersonalAssistantPanel?._state?.personalAssistant;
