@@ -10,6 +10,26 @@ import (
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
 )
 
+const folderNameClue = "Folder name includes “"
+
+// Matches indexes the saved findings backed by a file type or project marker.
+// A folder name alone is a hint. A linked checkout belongs under its main
+// repository, and an unverified Git pointer still needs review.
+func (l *Look) Matches() []int {
+	var indices []int
+	if l == nil {
+		return nil
+	}
+	for i, row := range l.Rows {
+		if row.Git == "directory" || (row.Git == "" && slices.ContainsFunc(row.Reasons, func(reason string) bool {
+			return !strings.HasPrefix(reason, folderNameClue)
+		})) {
+			indices = append(indices, i)
+		}
+	}
+	return indices
+}
+
 // Clues explain a possible fit, never recency, activity or ownership. Keep
 // ordinary filenames out of the saved record even when the type is useful.
 type clues struct {
@@ -86,7 +106,7 @@ func (e *evidence) explain(row *Finding) {
 	if !e.general {
 		for _, word := range strings.FieldsFunc(strings.ToLower(filepath.Base(row.Path)), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
 			if slices.Contains(strings.Fields(e.rule.words), word) {
-				row.Reasons = append(row.Reasons, "Folder name includes “"+word+"”")
+				row.Reasons = append(row.Reasons, folderNameClue+word+"”")
 				break
 			}
 		}

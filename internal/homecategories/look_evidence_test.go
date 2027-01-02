@@ -3,6 +3,7 @@ package homecategories
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,42 @@ func TestCategoryLookExplainsCluesWithoutReadingSource(t *testing.T) {
 				t.Fatal(reason)
 			}
 		})
+	}
+}
+
+func TestCategoryLookMatchesCountEvidenceOncePerVisibleFolder(t *testing.T) {
+	b := Boundary{Home: t.TempDir(), Scope: "owner", Category: "Music Production"}
+	for _, path := range []string{"Music/Albums/A/one.rpp", "Music/Albums/A/two.rpp", "Music/Albums/B/take.wav", "Music/Notes/note.txt"} {
+		writeClue(t, b.Home, path, "")
+	}
+	look, err := b.Inspect(t.Context(), []Location{b.location(filepath.Join(b.Home, "Music"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d Document
+	if got := d.VisibleLook(b.Category).Matches(); len(got) != 0 {
+		t.Fatal(got)
+	}
+	d.RememberLook(b, look)
+	visible := d.VisibleLook(b.Category)
+	if got := visible.Matches(); !slices.Equal(got, []int{2, 3}) {
+		t.Fatal(got, visible.Rows)
+	}
+	if err := d.Dismiss(b.Category, visible.Rows[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	visible = d.VisibleLook(b.Category)
+	if got := visible.Matches(); !slices.Equal(got, []int{2}) || filepath.Base(visible.Rows[2].Path) != "B" {
+		t.Fatal(got, visible.Rows)
+	}
+	software := Look{Rows: []Finding{
+		{Git: "directory", Reasons: []string{"Go module (go.mod)"}},
+		{Git: "pointer", Main: "main", Reasons: []string{"Go module (go.mod)"}},
+		{Git: "pointer", Reasons: []string{"Go module (go.mod)"}},
+		{Reasons: []string{"1 × .py"}},
+	}}
+	if got := software.Matches(); !slices.Equal(got, []int{0, 3}) {
+		t.Fatal(got)
 	}
 }
 

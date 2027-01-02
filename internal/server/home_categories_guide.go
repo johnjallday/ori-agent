@@ -20,6 +20,7 @@ var categoryGuideSkill string
 type guideTarget struct {
 	lookTarget
 	model, pin string
+	answer     bool
 }
 
 type guideReceipt struct {
@@ -59,8 +60,30 @@ func (c *lookGuides) take(target guideTarget, key string) (homecategories.Guide,
 	return homecategories.Guide{}, false
 }
 
+// The picker discloses the destination without contacting it. For an assisted
+// scan only, consume that disclosure against the pre-scan revision and the
+// current provider configuration. A mismatch leaves the new scan local.
+func (s *Server) offerGuide(ctx context.Context, before, current lookTarget, look *homecategories.Look, explore string) map[string]any {
+	reader, ok := s.Handlers.Session.CategoryReader(ctx, current.binding.UserID)
+	if !ok {
+		return nil
+	}
+	target := guideTarget{lookTarget: before, model: reader.Model, pin: reader.Pin}
+	var approved bool
+	if explore != "" {
+		_, approved = s.lookGuides.take(target, explore)
+	}
+	target.lookTarget = current
+	out := map[string]any{"model": reader.Model, "review": s.lookGuides.issue(target, homecategories.Guide{})}
+	if look != nil {
+		out["rows"] = look.GuideChoices(current.category)
+		out["approved"] = approved
+	}
+	return out
+}
+
 // Check before every send and again before showing the result. A revoked or
-// replaced folder invalidates the entire numbered preview, never renumber it.
+// replaced folder invalidates the entire numbered outline, never renumber it.
 func (s *Server) guideSnapshot(ctx context.Context, store homecategories.Store, scope string, t lookTarget) (*homecategories.Look, sessionhttp.FolderNamesReader, bool) {
 	d, err := store.Read(ctx, scope)
 	if err != nil || t.revision == "" || d.Review.Revision != t.revision || !slices.Contains(d.Review.Categories, t.category) {
@@ -84,9 +107,9 @@ func (s *Server) guideSnapshot(ctx context.Context, store homecategories.Store, 
 	return look, reader, ok
 }
 
-func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store homecategories.Store, scope string, t lookTarget, action, key string, req lookRequest) {
+func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store homecategories.Store, scope string, t lookTarget, key string, req lookRequest) {
 	ctx := r.Context()
-	const changed = "This review changed or expired. Reopen the category and check what to share."
+	const changed = "This review changed or expired. Reopen the category to check your folders and model."
 	look, reader, ok := s.guideSnapshot(ctx, store, scope, t)
 	if look == nil {
 		orihttp.Conflict(w, changed)
@@ -96,24 +119,15 @@ func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store hom
 		orihttp.ServiceUnavailable(w, "Your Assistant needs a compatible model in Settings. You can still review the local findings.")
 		return
 	}
-	target := guideTarget{t, reader.Model, reader.Pin}
-	if action == "look-guide-preview" {
-		choices := look.GuideChoices(t.category)
-		if len(choices) == 0 {
-			orihttp.BadRequest(w, "There are no eligible folder names to share. You can still review the local findings.")
-			return
-		}
-		orihttp.Success(w, map[string]any{"model": reader.Model, "review": s.lookGuides.issue(target, homecategories.Guide{}), "rows": choices, "limit": homecategories.GuideLimit})
-		return
-	}
+	target := guideTarget{lookTarget: t, model: reader.Model, pin: reader.Pin, answer: req.Answer != ""}
 	guide, ok := s.lookGuides.take(target, key)
 	if !ok {
 		orihttp.Conflict(w, changed)
 		return
 	}
-	payload, err := guide.Payload(t.category, *look, req.Rows, req.Answer)
+	payload, err := guide.Payload(t.category, *look, req.Answer)
 	if err != nil {
-		orihttp.BadRequest(w, "Check the folders or answer and try another review.")
+		orihttp.BadRequest(w, "No eligible folders or valid answer for this review. Check your local findings.")
 		return
 	}
 	turn, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -122,7 +136,7 @@ func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store hom
 	if ctx.Err() != nil {
 		return
 	}
-	const failed = "Your Assistant couldn’t complete this review. The local findings are still available."
+	const failed = "Your Assistant couldn’t complete this review. You can try a smaller folder or use the local findings."
 	if err != nil || turn.Err() != nil || reply == nil || len(reply.ToolCalls) != 0 || categoryRequestLimited(turn, reply, err) {
 		orihttp.ServiceUnavailable(w, failed)
 		return
@@ -136,6 +150,7 @@ func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store hom
 		orihttp.Conflict(w, changed)
 		return
 	}
+	target.answer = true
 	out := map[string]any{"step": step}
 	if step.Action == "focus" {
 		out["focus"] = guide.Focus()

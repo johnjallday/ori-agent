@@ -132,7 +132,7 @@ export function lookInvitation(options, names, cancel) {
 
 // One instance per visit. A previous selection can be reviewed again, but
 // only Start or Refresh launches a new look. Git consent is never reused.
-function firstLook(
+export function firstLook(
   {
     hq,
     ideaButton,
@@ -189,12 +189,13 @@ function firstLook(
       exclude: [...excluded].filter(([path]) => covered(path)).map(([, key]) => key)
     };
   }
-  let pending;
+  let pending, guide;
   let hasSnapshot = false;
   let tree = [];
   function accept(data) {
     if (!data.look_revision) return;
     saved.revision = data.look_revision;
+    guide = data.guide;
     hasSnapshot = !!data.look;
     const reviews = new Set(saved.saved_looks);
     if (hasSnapshot) reviews.add(category);
@@ -278,6 +279,10 @@ function firstLook(
         // The server completed the review. Stop must no longer appear to
         // cancel a committed change while navigation is still loading.
         accept(data);
+        if (scanning && fields.explore && data.guide?.approved && data.guide.rows?.length) {
+          explore(data);
+          return;
+        }
         screen('Findings for ' + category, 'Checking related workspaces…');
         actions.append(button('Back to categories', leave));
         tree = [];
@@ -309,6 +314,37 @@ function firstLook(
       }
     }
   }
+  function assistantNotice(savedLook) {
+    if (!guide)
+      return node(
+        'small',
+        'To explore with your Assistant, choose a compatible model in Settings.',
+        'hc-guide-note'
+      );
+    const notice = node('div', '', 'hc-provider hc-guide');
+    notice.id = 'hc-assistant-sharing';
+    const scope = savedLook
+      ? guide.rows.length +
+        (guide.rows.length === 1 ? ' eligible folder' : ' eligible folders') +
+        ' in these findings'
+      : 'all eligible folders, including subfolders';
+    const message = node('div');
+    message.append(
+      'Explore sends ',
+      node('strong', guide.model),
+      ' this category and details for ' +
+        scope +
+        '. This includes names (even unrelated ones), structure, counts, file types, project markers and verified links.'
+    );
+    notice.append(
+      message,
+      node(
+        'small',
+        'No full paths, file contents, chat or memory. Up to two requests may use tokens. The provider may retain this data.'
+      )
+    );
+    return notice;
+  }
   function explore({ look }) {
     guideLook({
       look,
@@ -319,7 +355,7 @@ function firstLook(
       actions,
       load,
       folderInfo,
-      check,
+      guide,
       finish,
       local: message => {
         void load(
@@ -357,13 +393,30 @@ function firstLook(
     const list = node('section');
     list.append(bar);
     let verify = false;
-    const start = next => load('look-start', { ...picks(), check_git: verify }, next, choose);
-    const local = button(hasSnapshot ? 'Refresh findings' : 'Scan locally', () => start(show));
-    const assisted = button('Explore with my Assistant', () => start(explore), true);
+    const start = approval =>
+      load(
+        'look-start',
+        { ...picks(), check_git: verify, explore: approval },
+        data => {
+          show(data);
+          if (approval && !data.guide?.approved)
+            error.textContent =
+              'The model changed or this review expired. Your scan stayed local. Check the model before exploring again.';
+        },
+        choose
+      );
+    const local = button(hasSnapshot ? 'Refresh findings' : 'Scan locally', () => start(), !guide);
+    const assisted = button('Explore with my Assistant', () => start(guide.review), true);
+    assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
     const count = node('small');
     const update = () => {
       local.disabled = assisted.disabled = !selected.size || selected.size > 12;
-      count.textContent = selected.size + ' selected · Choose up to 12 separate folders';
+      const skipped = picks().exclude.length;
+      count.textContent =
+        selected.size +
+        ' of 12 folders selected' +
+        (skipped ? ' · ' + skipped + ' excluded' : '') +
+        '. Use Browse Home to exclude subfolders.';
       for (const input of list.querySelectorAll('input')) {
         const path = input.getAttribute('aria-label');
         input.checked = included(path);
@@ -389,13 +442,8 @@ function firstLook(
     body.append(
       list,
       node(
-        'div',
-        'Ori checks names, file types and project markers up to 3 levels deep in the folders you choose. It skips hidden folders, links and cloud-only items and stops at 500 folders or 5,000 entries.',
-        'hc-provider'
-      ),
-      node(
         'small',
-        'Both options start locally. Scan locally uses no model. With your Assistant, you choose which findings to share first. Your files and Assistant memory stay unchanged.',
+        'Ori checks up to 3 levels, 500 folders or 5,000 entries. Hidden folders, links and cloud-only items are skipped. Local scans use no model.',
         'hc-guide-note'
       )
     );
@@ -411,14 +459,16 @@ function firstLook(
       );
       body.append(git);
     }
+    if (guide) actions.append(assistantNotice(false));
+    else body.append(assistantNotice(false));
     const backToCategories = button('Back to categories', leave);
     backToCategories.className = 'hc-link';
     body.append(backToCategories);
     actions.append(
       hasSnapshot ? button('Cancel', () => open(category)) : button('Skip for now', finish),
-      local,
-      assisted
+      local
     );
+    if (guide) actions.append(assisted);
   }
   function browseAt(trail) {
     const parent = trail.at(-1);
@@ -428,7 +478,7 @@ function firstLook(
       ({ choices, more }) => {
         screen(
           'Choose folders',
-          'Open a folder to see names one level down. Checking a folder includes its contents only when you start.'
+          'Checking a folder includes its subfolders. Open it and uncheck any you want to exclude.'
         );
         body.append(node('small', parent?.path || 'Home', 'hc-full-path'));
         const confirm = button('Review selection', choose, true);
@@ -465,17 +515,19 @@ function firstLook(
     );
   }
   const total = (n, kind) => n + ' ' + kind + (n === 1 ? '' : 's');
-  function show({ look }) {
+  function show({ look, matches: indices }) {
+    const matches = new Set((indices || []).map(i => look.rows[i]));
+    const count = total(matches.size, 'finding');
     screen(
       'Findings for ' + category,
       look.reviewed && !look.rows.length
         ? 'You dismissed all findings.'
         : look.omitted
           ? look.rows.length
-            ? 'Partial results. Some items were skipped.'
+            ? count + ' · Partial results. Some items were skipped.'
             : 'No folders were accessible.'
           : look.rows.length
-            ? total(look.rows.length, 'folder') + ' · Saved on this device.'
+            ? count + ' · Saved on this device.'
             : 'No findings left to show.'
     );
     focus();
@@ -501,8 +553,18 @@ function firstLook(
       );
     });
     forget.className = 'hc-link';
-    if (look.rows.length)
-      tools.append(button('Explore with my Assistant', () => explore({ look })));
+    if (look.rows.length && guide?.rows?.length) {
+      body.append(assistantNotice(true));
+      const assisted = button('Explore with my Assistant', () => explore({ look }));
+      assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
+      tools.append(assisted);
+    } else if (look.rows.length) {
+      body.append(
+        guide
+          ? node('small', 'These findings can only be reviewed locally.', 'hc-guide-note')
+          : assistantNotice(true)
+      );
+    }
     const ideas = ideaButton(category);
     if (ideas) tools.append(ideas);
     tools.append(node('small', 'Refresh only when you choose.'), forget);
@@ -540,7 +602,7 @@ function firstLook(
         if (!groups.has(row.main)) groups.set(row.main, []);
         groups.get(row.main).push(row);
       } else if (row.git === 'pointer') uncertain.push(row);
-      else if (!row.reasons?.length && !row.git) other.push(row);
+      else if (!matches.has(row)) other.push(row);
     }
     function render(row, parent) {
       const entry = node('section', '', 'hc-finding');
@@ -574,15 +636,12 @@ function firstLook(
       for (const linked of groups.get(row.id) || []) render(linked, entry);
       parent.append(entry);
     }
-    const matches = look.rows.filter(
-      row => row.git === 'directory' || (!row.git && row.reasons?.length)
-    );
-    if (matches.length) {
+    if (matches.size) {
       body.append(
         node('h3', 'What I found'),
         node(
           'small',
-          'Names and markers suggest a fit. They can’t tell me which projects are active.'
+          'Each folder has a matching file type or project marker. Folder names alone don’t count.'
         )
       );
       for (const row of matches) render(row, body);
@@ -596,7 +655,7 @@ function firstLook(
     }
     if (other.length) {
       const rest = node('details', '', 'hc-results');
-      rest.open = !matches.length && !uncertain.length;
+      rest.open = !matches.size && !uncertain.length;
       rest.append(node('summary', 'Other folders · ' + other.length));
       for (const row of other) render(row, rest);
       body.append(rest);
