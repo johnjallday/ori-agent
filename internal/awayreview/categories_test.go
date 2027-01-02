@@ -211,3 +211,62 @@ func TestCategoryTicketPauseWhenActivityUnavailable(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestCategoryPublicationCannotUndoForgetOrNewerForeground(t *testing.T) {
+	for _, edit := range []string{"forget", "refresh", "unrelated"} {
+		t.Run(edit, func(t *testing.T) {
+			s, b, r := categoryFixture(t)
+			ctx := t.Context()
+			run := categoryPaused(t, s, r)
+			var err error
+			run.Categories, run.update, err = s.reviewCategories(ctx, "me", run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			d, err := homecategories.ReadFrom(ctx, s.db, b.Scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch edit {
+			case "forget":
+				delete(d.Away, b.Category)
+			case "refresh":
+				d.RememberLook(b, homecategories.Look{})
+			case "unrelated":
+				if err := d.AddCategories([]string{"Travel"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err = homecategories.SaveTo(ctx, s.db, b.Scope, d); err != nil {
+				t.Fatal(err)
+			}
+			run.State = "complete"
+			if err = s.transition(ctx, "me", &run); !errors.Is(err, ErrChanged) {
+				t.Fatal(err)
+			}
+			run, err = s.load(ctx, "me")
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.Categories, run.update, err = s.reviewCategories(ctx, "me", run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.State = "complete"
+			if err = s.transition(ctx, "me", &run); err != nil {
+				t.Fatal(err)
+			}
+			current, err := homecategories.ReadFrom(ctx, s.db, b.Scope)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if edit == "unrelated" {
+				if !current.Confirmed("Travel") || len(current.VisibleLook(b.Category).Matches()) != 2 {
+					t.Fatal(current)
+				}
+			} else if current.Looks[b.Category].Epoch != d.Looks[b.Category].Epoch || len(current.VisibleLook(b.Category).Matches()) != 0 {
+				t.Fatal(current)
+			}
+		})
+	}
+}

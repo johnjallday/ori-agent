@@ -119,20 +119,29 @@ func (s *Service) reviewCategories(ctx context.Context, owner string, run sessio
 	if err != nil || b.Scope != visit.Scope || key != visit.Binding || run.KeepRunning {
 		return nil, nil, ErrChanged
 	}
-	results := map[string]homecategories.Look{}
+	var tickets []homecategories.Ticket
 	for _, ref := range visit.Items {
 		t := d.Away[ref.Category]
 		if t.Run != run.ID || t.ID != ref.ID || t.Binding != key || !d.Confirmed(t.Category) {
 			continue
 		}
+		tickets = append(tickets, t)
+	}
+	results, err := b.InspectTickets(ctx, tickets, func(t homecategories.Ticket) error {
 		if err := run.checkSession(ctx, s.db, owner); err != nil {
-			return nil, nil, err
+			return err
 		}
-		result, err := t.Inspect(ctx, b)
-		if err != nil {
-			return nil, nil, err
+		current, binding, doc, err := s.categoryContext(ctx, owner)
+		if err != nil || binding != key || current.Home != b.Home || current.Scope != b.Scope || !slices.Equal(current.Protected, b.Protected) {
+			return ErrChanged
 		}
-		results[ref.ID] = result
+		if active := doc.Away[t.Category]; active.Run != run.ID || active.ID != t.ID {
+			return homecategories.ErrChanged
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
 	}
 	fresh, current, latest, err := s.categoryContext(ctx, owner)
 	if err != nil || fresh.Scope != b.Scope || fresh.Home != b.Home || current != key {

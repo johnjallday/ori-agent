@@ -84,9 +84,15 @@ func (b Boundary) open(loc Location) (*os.Root, error) {
 		_ = root.Close()
 		return nil, fs.ErrPermission
 	}
+	path := b.Home
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == "." {
 			continue
+		}
+		path = filepath.Join(path, part)
+		if len(b.Excluded) > 0 && b.excluded(b.location(path)) {
+			_ = root.Close()
+			return nil, fs.ErrPermission
 		}
 		next, err := childRoot(root, part)
 		_ = root.Close()
@@ -223,6 +229,7 @@ func (l *Look) gap(path, reason string) {
 type walk struct {
 	Boundary
 	Look
+	shared     *sharedListings
 	depthLimit int
 	remaining  int
 	deadline   time.Time
@@ -269,7 +276,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		return
 	}
 	defer func() { _ = dir.Close() }()
-	entries, more, err := listing(dir, w.remaining)
+	entries, more, err := w.shared.read(loc, dir, w.remaining)
 	if err != nil {
 		w.gap(loc.Path, "Couldn’t list folder")
 		return
@@ -335,7 +342,9 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		}
 		child := w.location(path)
 		if w.excluded(child) {
-			w.gap(loc.Path, "Excluded folder")
+			if w.shared == nil {
+				w.gap(loc.Path, "Excluded folder")
+			}
 			continue
 		}
 		evidence.observe(&row, name, true)
