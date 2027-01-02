@@ -6,6 +6,7 @@ import { showGuideReview, questionContext } from './category-look-review.js';
 export function guideLook({
   look,
   category,
+  goal,
   portrait,
   screen,
   body,
@@ -16,7 +17,7 @@ export function guideLook({
   finish,
   local
 }) {
-  const title = 'Explore ' + category;
+  const title = goal || 'Explore ' + category;
   const { model: modelName, rows } = guide;
   let question, answer;
   const nameOf = row => row.path.split(row.path.startsWith('/') ? '/' : '\\').at(-1);
@@ -69,6 +70,7 @@ export function guideLook({
           ? 'Include this folder in this review?'
           : 'Include these folders in this review?');
     screen(keep ? 'Change answer' : 'One question about ' + category);
+    if (goal) body.append(node('strong', goal));
     const speaker = node('div', '', 'hc-speaker');
     const text = node('div');
     text.append(
@@ -153,6 +155,7 @@ export function guideLook({
         }
         showGuideReview({
           category,
+          goal,
           step,
           look,
           shared: rows.length,

@@ -19,6 +19,8 @@ func ticketBinding(b personalassistant.KnowledgeBinding) string {
 }
 
 type lookRequest struct {
+	Goal         string   `json:"goal"`
+	Hints        []string `json:"hints"`
 	KeepCategory string   `json:"keep_category"`
 	KeepKeys     []string `json:"keep_keys"`
 	Depth        *int     `json:"depth"`
@@ -133,6 +135,10 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		orihttp.BadRequest(w, "Choose a saved category.")
 		return
 	}
+	if req.Goal != "" && (!d.Confirmed(req.Category) || homecategories.ReviewGoal(req.Category, req.Goal) == "" || req.CheckGit || req.Explore != "") {
+		orihttp.BadRequest(w, "Choose a goal and review the local findings first.")
+		return
+	}
 	boundary, err := s.Handlers.Session.CategoryLookBoundary(scope)
 	if err != nil {
 		orihttp.ServiceUnavailable(w, "Your Home folders aren’t available. Try again.")
@@ -146,7 +152,8 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 	write := false
 	before := target
 	var explore string
-	var choices []homecategories.Location
+	var reasons []string
+	var choices, approved []homecategories.Location
 	switch action {
 	case "look-open":
 		// No discovery, refresh or pointer read on replay.
@@ -157,8 +164,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		}
 		write = true
 	case "look-forget":
-		delete(d.Looks, req.Category)
-		delete(d.Away, req.Category)
+		d.ForgetLook(req.Category)
 		write = true
 	case "look-browse":
 		var parent homecategories.Location
@@ -188,6 +194,13 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			return
 		}
 		boundary.Excluded = excluded
+		if req.Goal != "" {
+			if !boundary.CurrentSelection(roots) {
+				expired()
+				return
+			}
+			approved = roots
+		}
 		boundary.CheckGit = req.CheckGit
 		look, err := boundary.Inspect(ctx, roots)
 		if err != nil {
@@ -206,7 +219,23 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			return
 		}
 		fresh.Category = req.Category
+		if approved != nil {
+			fresh.Excluded = boundary.Excluded
+			if !fresh.CurrentSelection(approved) {
+				expired()
+				return
+			}
+		}
 		write = d.Recheck(ctx, fresh) || write
+		if req.Goal != "" {
+			hints, skipped := d.GoalHints(ctx, fresh, req.Hints)
+			for _, hint := range hints {
+				choices = append(choices, hint.Folder)
+				reasons = append(reasons, hint.Reason)
+			}
+			result["hint_reasons"] = reasons
+			result["hints_skipped"] = skipped
+		}
 	}
 	if ctx.Err() != nil {
 		return
@@ -230,16 +259,18 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		result["look_revision"] = target.revision
 		result["tickets"] = d.Pending(ticketBinding(binding))
 		look := d.VisibleLook(req.Category)
-		result["guide"] = s.offerGuide(ctx, before, target, look, explore)
+		result["guide"] = s.offerGuide(ctx, before, target, look, explore, req.Goal)
 		if look != nil {
 			result["look"] = look
 			result["matches"] = look.Matches()
 			result["picked"] = s.lookChoices.offer(target, look.Roots)
 			result["excluded"] = s.lookChoices.offer(target, d.Looks[req.Category].Excluded)
 		}
-		for _, f := range d.Review.Folders {
-			if f.Category == req.Category {
-				choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})
+		if req.Goal == "" {
+			for _, f := range d.Review.Folders {
+				if f.Category == req.Category {
+					choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})
+				}
 			}
 		}
 	}

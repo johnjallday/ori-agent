@@ -27,6 +27,7 @@ func (l Look) GuideChoices(category string) []int {
 // Guide keeps the same numbering across a review and its optional answer.
 // Only the host can derive this selection, from the rechecked local findings.
 type Guide struct {
+	Goal      string
 	selection []int
 	question  []int
 	comparing bool
@@ -51,10 +52,10 @@ type GuideFocus struct {
 func focusFor(category string) *GuideFocus {
 	switch categoryKind(category) {
 	case "music":
-		if strings.EqualFold(strings.Join(strings.Fields(category), " "), "Music Production") {
+		if Production(category) {
 			return &GuideFocus{"Are you currently working on these projects?", []string{"Yes", "Some of them", "No"}}
 		}
-		return &GuideFocus{"Are you recording your own music or working on client projects?", []string{"My own music", "Client work", "A mix of both"}}
+		return &GuideFocus{"What brings you to these folders?", []string{"Listening", "My own music", "Client work", "A mix of these"}}
 	case "video":
 		return &GuideFocus{"Are you producing a recurring series?", []string{"Yes, one series", "Separate productions", "A mix of both"}}
 	case "software":
@@ -150,12 +151,13 @@ func (g *Guide) Payload(category string, l Look, answer string) (string, error) 
 	}
 	input := struct {
 		Category string        `json:"category"`
+		Goal     string        `json:"goal,omitempty"`
 		Folders  []guideFolder `json:"folders"`
 		Ask      bool          `json:"canAsk"`
 		Question []int         `json:"askedAbout,omitempty"`
 		Answer   string        `json:"answer,omitempty"`
 		Focus    *GuideFocus   `json:"focus,omitempty"`
-	}{Category: category, Ask: len(g.question) == 0, Question: g.question, Answer: g.answer}
+	}{Category: category, Goal: g.Goal, Ask: len(g.question) == 0, Question: g.question, Answer: g.answer}
 	if input.Ask {
 		g.focus = focusFor(category)
 	}

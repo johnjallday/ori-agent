@@ -111,8 +111,8 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			items := make([]entry, 0, len(d.Review.Categories))
 			for _, name := range d.Review.Categories {
-				// Away results can arrive without an open sheet. Verify them
-				// before showing a count, without a new listing or model call.
+				// Verify saved findings before showing a count, without a
+				// new listing or model call.
 				if d.Looks[name].Snapshot.Stamps != nil {
 					b, err := s.Handlers.Session.CategoryLookBoundary(scope)
 					if err != nil {

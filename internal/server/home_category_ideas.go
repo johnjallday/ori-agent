@@ -10,6 +10,7 @@ import (
 )
 
 type ideaRequest struct {
+	PlanCategory   string `json:"plan_category"`
 	CountsOnly     bool   `json:"counts_only"`
 	Decision       string `json:"decision"`
 	Choices        string `json:"choices"`
@@ -22,6 +23,7 @@ type ideaRequest struct {
 // Separate from category discovery, Assistant memory and the one-use guide.
 // Only the host can supply evidence. Never accept a prompt or a folder path.
 type localIdea struct {
+	Goal      string       `json:"goal,omitempty"`
 	Saved     bool         `json:"saved,omitempty"`
 	ID        string       `json:"id"`
 	Kind      string       `json:"kind"`
@@ -146,18 +148,44 @@ func (s *Server) categoryIdeas(w http.ResponseWriter, r *http.Request, store hom
 		expired()
 		return
 	}
+	// The goal picker only needs static plans and plugin readiness. Do not
+	// enumerate or recheck unrelated software projects to show a local plan.
+	plans := req.PlanCategory != ""
+	if plans && (req.CountsOnly || req.ReviewProject || req.ProductionGoal || !d.Confirmed(req.PlanCategory) || revision != d.Review.Revision) {
+		expired()
+		return
+	}
 	view := starterShelf(scope, d)
+	for _, category := range d.Review.Categories {
+		if !d.Confirmed(category) || (plans && req.PlanCategory != category) {
+			continue
+		}
+		keys := []string{"find"}
+		if homecategories.Production(category) {
+			keys = []string{"track", "revisit", "session", "release"}
+		}
+		for _, key := range keys {
+			id := digestOf([]string{scope, category, "plan", key})
+			// Keep the standard Ideas shelf unchanged until a plan is saved.
+			if plans || choices.Saved[id] != "" {
+				view.Ideas = append(view.Ideas, localIdea{ID: id, Category: category, Confirmed: true, Kind: "plan", Goal: key})
+			}
+		}
+	}
 	musicID := digestOf([]string{scope, "music-base"})
 	view.MusicDismissed = choices.Dismissed[musicID]
-	if !view.MusicDismissed {
+	if !view.MusicDismissed && (!plans || homecategories.Production(req.PlanCategory)) {
 		if m := s.musicIdea(musicID, d, req.ProductionGoal || choices.Saved[musicID] == "goal"); m != nil {
 			view.Ideas = append(view.Ideas, *m)
 		}
 	}
+	if plans {
+		view.Ideas = slices.DeleteFunc(view.Ideas, func(i localIdea) bool { return i.Category != req.PlanCategory })
+	}
 	// A standalone exercise has no dependency on any project folder.
 	// Recheck filesystem evidence only for a shelf read or a project action.
 	standalone := slices.ContainsFunc(view.Ideas, func(i localIdea) bool { return i.ID == req.ID })
-	write := !standalone && s.projectIdeas(ctx, scope, &d, &view)
+	write := !plans && !standalone && s.projectIdeas(ctx, scope, &d, &view)
 	if ctx.Err() != nil {
 		return
 	}

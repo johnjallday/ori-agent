@@ -202,9 +202,10 @@ func (b Boundary) Browse(ctx context.Context, loc Location) ([]Location, bool, e
 }
 
 type Finding struct {
-	Reasons []string `json:"reasons,omitempty"`
-	Git     string   `json:"git,omitempty"`
-	Main    string   `json:"main,omitempty"`
+	Recording bool     `json:"recording,omitempty"`
+	Reasons   []string `json:"reasons,omitempty"`
+	Git       string   `json:"git,omitempty"`
+	Main      string   `json:"main,omitempty"`
 	Location
 	Files   int `json:"files"`
 	Folders int `json:"folders"`
@@ -254,7 +255,7 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 	}
 	w := walk{Boundary: b, depthLimit: maxDepth, Look: Look{Roots: roots, Rows: []Finding{}}, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit)}
 	for _, r := range roots {
-		w.visit(ctx, r, 0)
+		w.visit(ctx, r, 0, nil)
 	}
 	if b.CheckGit && categoryKind(b.Category) == "software" {
 		w.checkGit(ctx)
@@ -272,7 +273,7 @@ func (w *walk) active() bool {
 	return w.stopped == nil
 }
 
-func (w *walk) visit(ctx context.Context, loc Location, depth int) {
+func (w *walk) visit(ctx context.Context, loc Location, depth int, parentFormats map[string]bool) {
 	if ctx.Err() != nil || !w.active() {
 		return
 	}
@@ -286,17 +287,17 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		return
 	}
 	defer func() { _ = dir.Close() }()
-	if w.shared != nil {
-		info, err := dir.Stat(".")
-		if err != nil {
-			w.gap(loc.Path, "Folder changed")
-			return
-		}
-		if w.Stamps == nil {
-			w.Stamps = map[string]int64{}
-		}
-		w.Stamps[loc.ID] = info.ModTime().UnixNano()
+	// Any First Look may be reopened from a goal or an Assistant review.
+	// A stable folder identity alone cannot vouch for a previous listing.
+	info, err := dir.Stat(".")
+	if err != nil {
+		w.gap(loc.Path, "Folder changed")
+		return
 	}
+	if w.Stamps == nil {
+		w.Stamps = map[string]int64{}
+	}
+	w.Stamps[loc.ID] = info.ModTime().UnixNano()
 	entries, more, err := w.shared.read(ctx, loc, dir, w.remaining, w.Stamps[loc.ID])
 	if ctx.Err() != nil || !w.active() {
 		return
@@ -355,6 +356,13 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 			continue
 		}
 		path := filepath.Join(loc.Path, name)
+		child := w.location(path)
+		if w.excluded(child) {
+			if w.shared == nil {
+				w.gap(loc.Path, "Excluded folder")
+			}
+			continue
+		}
 		if folderdigest.IsProjectBundle(name) {
 			evidence.observe(&row, name, true)
 			row.Files++
@@ -362,13 +370,6 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		}
 		if folderdigest.IsSkippedTree(name) || !w.allowed(path) {
 			w.gap(loc.Path, "Protected or skipped folder")
-			continue
-		}
-		child := w.location(path)
-		if w.excluded(child) {
-			if w.shared == nil {
-				w.gap(loc.Path, "Excluded folder")
-			}
 			continue
 		}
 		evidence.observe(&row, name, true)
@@ -383,12 +384,16 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		w.gap(loc.Path, "Folder changed")
 		return
 	}
+	if depth > 0 && folderdigest.IsBackupFolder(filepath.Base(loc.Path), evidence.formats, parentFormats) {
+		w.gap(filepath.Dir(loc.Path), "Project backup skipped")
+		return
+	}
 	evidence.explain(&row)
 	w.Rows = append(w.Rows, row)
 	for _, child := range children {
 		if ctx.Err() != nil || w.stopped != nil {
 			return
 		}
-		w.visit(ctx, child, depth+1)
+		w.visit(ctx, child, depth+1, evidence.formats)
 	}
 }

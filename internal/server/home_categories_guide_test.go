@@ -50,6 +50,9 @@ func TestCategoryGuideRequiresFreshOneUseApproval(t *testing.T) {
 		if _, ok := ctx.Deadline(); !ok || !strings.Contains(prompt, "name: category-first-look") || !strings.Contains(payload, "Session") || strings.Contains(payload, "Documents") || strings.Contains(payload, "private-name") || strings.Contains(payload, "personal content") {
 			t.Fatal(prompt, payload)
 		}
+		if mode == "goal" && !strings.Contains(payload, `"goal":"Surprise me"`) {
+			t.Fatal(payload)
+		}
 		switch mode {
 		case "tool":
 			return &llm.ChatResponse{ToolCalls: []llm.ToolCall{{Name: "read_file"}}}, nil
@@ -128,6 +131,22 @@ func TestCategoryGuideRequiresFreshOneUseApproval(t *testing.T) {
 	if strings.Contains(fmt.Sprint(post("look-open", 200)), "recording session") {
 		t.Fatal("saved model answer")
 	}
+	look["goal"] = "surprise"
+	approve()
+	look["goal"] = "find"
+	post("look-guide", 409)
+	look["goal"] = "my private draft"
+	post("look-open", 400)
+	look["goal"] = "track" // Music alone is not production intent.
+	post("look-open", 400)
+	look["goal"] = "surprise"
+	mode = "goal"
+	approve()
+	post("look-guide", 200)
+	if calls != 3 {
+		t.Fatal(calls)
+	}
+	delete(look, "goal")
 	mode = "tool"
 	approve()
 	post("look-guide", 503)
@@ -142,7 +161,7 @@ func TestCategoryGuideRequiresFreshOneUseApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	post("look-guide", 409)
-	if calls != 4 {
+	if calls != 5 {
 		t.Fatal(calls)
 	}
 }

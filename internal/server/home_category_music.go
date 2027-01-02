@@ -1,8 +1,6 @@
 package server
 
 import (
-	"strings"
-
 	"github.com/johnjallday/ori-agent/internal/homecategories"
 	"github.com/johnjallday/ori-agent/internal/projecttemplates"
 	"github.com/johnjallday/ori-agent/internal/reviewedintegration"
@@ -12,7 +10,7 @@ import (
 func (s *Server) musicIdea(id string, d homecategories.Document, goal bool) *localIdea {
 	idea := localIdea{ID: id, Kind: "music"}
 	for _, name := range d.Review.Categories {
-		if strings.EqualFold(strings.Join(strings.Fields(name), " "), "Music Production") && d.Confirmed(name) {
+		if homecategories.Production(name) && d.Confirmed(name) {
 			idea.Category, idea.Confirmed = name, true
 			break
 		}

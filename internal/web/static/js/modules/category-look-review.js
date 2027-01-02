@@ -2,10 +2,30 @@ import { button, icon, node } from './personal-vault.js';
 
 // Some models finish with a useful interpretation but omit the optional
 // list. Offer a clearly identified local template without another model call.
-function localPreview(category, answer) {
+export function localPreview(category, answer) {
   const template = (title, description, field, choices) => ({ title, description, field, choices });
   switch (category.toLowerCase().trim().replace(/\s+/g, ' ')) {
     case 'music':
+      if (answer === 'My own music')
+        return template('Track your songs', 'Choose a stage for each recording.', 'Song stage', [
+          'Recording',
+          'Editing',
+          'Mixing',
+          'Ready to release'
+        ]);
+      if (answer === 'Client work')
+        return template(
+          'Track mix approvals',
+          'Choose which mixes need revisions or feedback.',
+          'Review status',
+          ['In production', 'Awaiting feedback', 'Revisions due', 'Approved']
+        );
+      return template(
+        'Organize your music',
+        'Choose what you want to listen to next.',
+        'Listening list',
+        ['Listen next', 'Favorite', 'Revisit later']
+      );
     case 'music production':
       if (answer === 'No')
         return template(
@@ -20,20 +40,6 @@ function localPreview(category, answer) {
           'Choose where each project stands.',
           'Stage',
           ['Recording', 'Mixing', 'On hold', 'Released']
-        );
-      if (answer === 'My own music')
-        return template('Track your songs', 'Choose a stage for each recording.', 'Song stage', [
-          'Recording',
-          'Editing',
-          'Mixing',
-          'Ready to release'
-        ]);
-      if (answer === 'Client work')
-        return template(
-          'Track mix approvals',
-          'Choose which mixes need revisions or feedback.',
-          'Review status',
-          ['In production', 'Awaiting feedback', 'Revisions due', 'Approved']
         );
       return template(
         'Group your recordings',
@@ -147,6 +153,7 @@ export function questionContext(matches, shared, nameOf) {
 // values are local selections. Model text is never markup, a URL or a command.
 export function showGuideReview({
   category,
+  goal,
   step,
   look,
   shared,
@@ -179,7 +186,7 @@ export function showGuideReview({
   }
 
   function results() {
-    screen(category, '', 'Your Assistant’s review');
+    screen(goal || category, '', 'Your Assistant’s review');
     const found = section('What I found');
     found.firstChild.append(
       node('small', shared + (shared === 1 ? ' folder shared' : ' folders shared'))

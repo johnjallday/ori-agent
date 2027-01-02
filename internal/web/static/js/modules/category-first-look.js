@@ -2,6 +2,7 @@ import { awayInvitation, awayLimits, ticketDetails } from './category-away.js';
 import { relatedWorkspaces } from './category-places.js';
 import { prepareVisit } from './base-place.js';
 import { button, node, icon } from './personal-vault.js';
+import { goalOutcome } from './goal-ideas.js';
 import { guideLook } from './category-look-guide.js';
 
 const categoryKey = name => name.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -71,7 +72,7 @@ function invitationCopy(name, reviewed) {
   }
 }
 
-function portraitFor(hq) {
+export function portraitFor(hq) {
   const portrait = node('span', '', 'hc-portrait');
   portrait.setAttribute('aria-hidden', 'true');
   const assistant = window.PersonalAssistantPanel?._state?.personalAssistant;
@@ -91,10 +92,17 @@ function portraitFor(hq) {
 
 // Only the person can pick which category to open. Rendering the invitation
 // and choosing among categories never start a scan or a model turn.
-function planAway(options, current, cancel) {
+export function planAway(options, current, cancel) {
   return awayInvitation(
     options,
-    (name, back, queue) => firstLook({ ...options, back }, name, queue),
+    // Each ticket starts with an empty picker. Foreground goals, hints and
+    // approvals have no meaning for a different interest.
+    (name, back, queue) =>
+      firstLook(
+        { ...options, back, goal: undefined, hints: undefined, plan: undefined },
+        name,
+        queue
+      ),
     current,
     cancel
   );
@@ -148,6 +156,8 @@ export function firstLook(settings, initial, queue) {
   const {
     hq,
     ideaButton,
+    goal,
+    plan,
     dialog,
     body,
     actions,
@@ -207,6 +217,7 @@ export function firstLook(settings, initial, queue) {
   }
   let pending, guide;
   let hasSnapshot = false;
+  let hintsSkipped = false;
   let tree = [];
   function accept(data) {
     if (!data.look_revision) return;
@@ -220,10 +231,13 @@ export function firstLook(settings, initial, queue) {
     saved.saved_looks = [...reviews];
     selected = new Map();
     excluded = new Map();
-    options = new Map(data.choices.map(row => [row.path, row]));
+    hintsSkipped = data.hints_skipped;
+    options = new Map(
+      data.choices.map((row, i) => [row.path, { ...row, reason: data.hint_reasons?.[i] }])
+    );
     for (const row of data.picked || []) {
       selected.set(row.path, row.id);
-      options.set(row.path, row);
+      options.set(row.path, { ...row, reason: 'Selected in the saved review' });
     }
     for (const row of data.excluded || []) {
       excluded.set(row.path, row.id);
@@ -238,7 +252,7 @@ export function firstLook(settings, initial, queue) {
     back();
   };
   function focus() {
-    if (saved.categories.length < 2) return;
+    if (goal || saved.categories.length < 2) return;
     const label = node('label', 'Category');
     const menu = pick(saved.categories, 'Category to explore');
     menu.value = category;
@@ -287,7 +301,11 @@ export function firstLook(settings, initial, queue) {
     try {
       const data = await request(
         action,
-        { revision: saved.revision, review: guidance?.review, look: { category, ...fields } },
+        {
+          revision: saved.revision,
+          review: guidance?.review,
+          look: { category, goal: goal?.key, hints: goal ? settings.hints : undefined, ...fields }
+        },
         current.signal
       );
       // Resolve navigation from the same visible workspace tree as Places.
@@ -301,7 +319,7 @@ export function firstLook(settings, initial, queue) {
           return;
         }
         screen('Findings for ' + category, 'Checking related workspaces…');
-        actions.append(button('Back to categories', leave));
+        actions.append(button(goal ? 'Other goals' : 'Back to categories', leave));
         tree = [];
         try {
           const response = await fetch('/api/workspaces?tree=true', {
@@ -323,6 +341,18 @@ export function firstLook(settings, initial, queue) {
         else if (action === 'look-browse') {
           cancel();
           error.textContent = e.message;
+        } else if (goal) {
+          stop();
+          screen(
+            goal.title,
+            'Your review could not be verified. Reopen Categories to check your folders, or use a plan without them.',
+            category
+          );
+          error.textContent = e.message;
+          actions.append(
+            button('Reopen Categories', () => refresh()),
+            button('Start without folders', () => plan())
+          );
         } else {
           stop();
           dialog.removeEventListener('close', stop);
@@ -349,7 +379,9 @@ export function firstLook(settings, initial, queue) {
     message.append(
       'Explore sends ',
       node('strong', guide.model),
-      ' this category and details for ' +
+      (goal
+        ? ' this category, the goal “' + goal.title + '” and details for '
+        : ' this category and details for ') +
         scope +
         '. This includes names (even unrelated ones), structure, counts, file types, project markers and verified links.'
     );
@@ -366,6 +398,7 @@ export function firstLook(settings, initial, queue) {
     guideLook({
       look,
       category,
+      goal: goal?.title,
       portrait: () => portraitFor(hq),
       screen,
       body,
@@ -397,18 +430,43 @@ export function firstLook(settings, initial, queue) {
   }
   function choose() {
     if (queue) return browseAt([]);
-    screen('Explore ' + category);
+    screen(
+      goal?.title || 'Explore ' + category,
+      '',
+      goal ? 'First steps · ' + category : undefined
+    );
     focus();
     const intro = node('div', '', 'hc-speaker');
     const message = node('div');
-    message.append(node('strong', 'Where should I look?'), node('p', invitationCopy(category)[1]));
+    if (goal)
+      message.append(
+        node(
+          'p',
+          options.size
+            ? 'Choose where to look this time. Suggestions use your earlier review and don’t change folder groups.'
+            : 'Choose a folder or start with a plan. No suggestions were available from your earlier review.'
+        )
+      );
+    else
+      message.append(
+        node('strong', 'Where should I look?'),
+        node('p', invitationCopy(category)[1])
+      );
     intro.append(portraitFor(hq), message);
     body.append(intro);
     const bar = node('div', '', 'hc-bar');
-    const browse = button('Browse Home', () => browseAt([]));
+    if (hintsSkipped)
+      body.append(
+        node(
+          'small',
+          'Some suggestions changed, were unavailable or could not be shown.',
+          'hc-warning'
+        )
+      );
+    const browse = button(goal ? 'Choose another folder' : 'Browse Home', () => browseAt([]));
     browse.prepend(icon('folder'));
     bar.append(node('h3', 'Folders to review'), browse);
-    const list = node('section');
+    const list = node('section', '', goal ? 'hc-hints' : '');
     list.append(bar);
     let verify = false;
     const start = approval =>
@@ -423,24 +481,56 @@ export function firstLook(settings, initial, queue) {
         },
         choose
       );
-    const local = button(hasSnapshot ? 'Refresh findings' : 'Scan locally', () => start(), !guide);
+    const local = button(
+      hasSnapshot ? 'Refresh findings' : 'Scan locally',
+      () => start(),
+      !!goal || !guide
+    );
     const assisted = button('Explore with my Assistant', () => start(guide.review), true);
     assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
+    const confirm = button('Review selected folders', reviewScope, true);
+    function reviewScope() {
+      screen(
+        'Review selected folders',
+        'One local review of names, file types and project markers. No file contents, grouping, model sharing or ongoing access.',
+        category
+      );
+      body.append(
+        ticketDetails({
+          category: goal.title,
+          roots: [...selected.keys()],
+          excluded: exclusions().map(([path]) => path),
+          depth: 3
+        })
+      );
+      body.append(
+        node(
+          'small',
+          'Up to 500 folders or 5,000 entries. Hidden folders, links and cloud-only items are skipped.'
+        )
+      );
+      body.append(button('Exclude subfolders', () => browseAt([])));
+      if (hasSnapshot)
+        body.append(node('small', 'Starting replaces the saved findings for this category.'));
+      actions.append(button('Change folders', choose), local);
+    }
     const count = node('small');
     const update = () => {
-      local.disabled = assisted.disabled = !selected.size || selected.size > 12;
+      confirm.disabled = local.disabled = assisted.disabled = !selected.size || selected.size > 12;
       const skipped = picks().exclude.length;
       count.textContent =
         selected.size +
         ' of 12 folders selected' +
         (skipped ? ' · ' + skipped + ' excluded' : '') +
-        '. Use Browse Home to exclude subfolders.';
+        (goal
+          ? '. You can exclude subfolders before starting.'
+          : '. Use Browse Home to exclude subfolders.');
       for (const input of list.querySelectorAll('input')) {
         const path = input.getAttribute('aria-label');
         input.checked = included(path);
       }
     };
-    if (!options.size)
+    if (!options.size && !goal)
       list.append(
         node(
           'small',
@@ -448,13 +538,14 @@ export function firstLook(settings, initial, queue) {
           'hc-empty'
         )
       );
-    for (const row of options.values())
-      list.append(
-        folderCheck(row, included(row.path), checked => {
-          toggle(row, checked);
-          update();
-        })
-      );
+    for (const row of options.values()) {
+      const choice = folderCheck(row, included(row.path), checked => {
+        toggle(row, checked);
+        update();
+      });
+      if (row.reason && goal) choice.lastChild.append(node('small', row.reason, 'hc-hint-reason'));
+      list.append(choice);
+    }
     update();
     list.append(count);
     body.append(
@@ -465,6 +556,12 @@ export function firstLook(settings, initial, queue) {
         'hc-guide-note'
       )
     );
+    if (goal) {
+      body.append(button('Start without folders', () => plan()));
+      if (hasSnapshot) body.append(button('View saved findings', () => open(category)));
+      actions.append(button('Other goals', leave), confirm);
+      return;
+    }
     if (['software', 'software development'].includes(categoryKey(category))) {
       const git = check('Verify Git checkouts this time', false, on => {
         verify = on;
@@ -650,6 +747,7 @@ export function firstLook(settings, initial, queue) {
             : 'No findings left to show.'
     );
     focus();
+    if (goal) body.prepend(node('strong', goal.title, 'hc-goal-title'));
     if (look.omitted) {
       const gaps = node('details', '', 'hc-warning hc-report');
       gaps.append(node('summary', 'What was skipped · ' + look.omitted));
@@ -658,7 +756,8 @@ export function firstLook(settings, initial, queue) {
         gaps.append(node('small', 'Showing the first ' + look.gaps.length + ' omissions.'));
       body.append(gaps);
     }
-    body.append(planAway(settings, category, () => open(category)));
+    if (!goal) body.append(planAway(settings, category, () => open(category)));
+    const secondary = goal ? node('div') : body;
     const tools = node('div', '', 'hc-bar hc-overview');
     const forget = button('Forget findings', () => {
       screen(
@@ -674,12 +773,12 @@ export function firstLook(settings, initial, queue) {
     });
     forget.className = 'hc-link';
     if (look.rows.length && guide?.rows?.length) {
-      body.append(assistantNotice(true));
+      secondary.append(assistantNotice(true));
       const assisted = button('Explore with my Assistant', () => explore({ look }));
       assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
       tools.append(assisted);
     } else if (look.rows.length) {
-      body.append(
+      secondary.append(
         guide
           ? node('small', 'These findings can only be reviewed locally.', 'hc-guide-note')
           : assistantNotice(true)
@@ -688,7 +787,7 @@ export function firstLook(settings, initial, queue) {
     const ideas = ideaButton(category);
     if (ideas) tools.append(ideas);
     tools.append(node('small', 'Refresh only when you choose.'), forget);
-    body.append(tools);
+    secondary.append(tools);
     function visit(row, workspace) {
       void load(
         'look-open',
@@ -766,6 +865,10 @@ export function firstLook(settings, initial, queue) {
       );
       for (const row of matches) render(row, body);
     }
+    if (goal) {
+      body.append(goalOutcome(settings, category, matches, () => open(category)));
+      if (matches.size) body.append(planAway(settings, category, () => open(category)));
+    }
     if (uncertain.length) {
       body.append(
         node('h3', 'Links to review'),
@@ -775,14 +878,15 @@ export function firstLook(settings, initial, queue) {
     }
     if (other.length) {
       const rest = node('details', '', 'hc-results');
-      rest.open = !matches.size && !uncertain.length;
+      rest.open = !goal && !matches.size && !uncertain.length;
       rest.append(node('summary', 'Other folders · ' + other.length));
       for (const row of other) render(row, rest);
       body.append(rest);
     }
+    if (goal) body.append(secondary);
     actions.append(
-      button('Back to categories', leave),
-      button('Review & refresh', choose),
+      button(goal ? 'Other goals' : 'Back to categories', leave),
+      button(goal ? 'Change folders' : 'Review & refresh', choose),
       button('Done', finish, true)
     );
   }

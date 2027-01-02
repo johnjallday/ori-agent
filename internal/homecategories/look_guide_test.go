@@ -145,7 +145,7 @@ func TestGuideFocusRevisionUsesOnlyEligibleEvidence(t *testing.T) {
 		t.Fatal("asked about ineligible evidence")
 	}
 	q, err := g.Advance(`{"action":"focus","folders":[1],"text":"Other question?"}`)
-	if err != nil || q.Text != "" || g.Focus().Choices[1] != "Client work" {
+	if err != nil || q.Text != "" || g.Focus().Choices[0] != "Listening" || g.Focus().Choices[2] != "Client work" {
 		t.Fatal(q, err)
 	}
 	if _, err := g.Payload(category, look, "include"); err == nil {

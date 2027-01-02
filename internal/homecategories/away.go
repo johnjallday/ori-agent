@@ -248,7 +248,7 @@ func (t Ticket) inspect(ctx context.Context, b Boundary, cache *sharedListings, 
 			continue
 		}
 		w.Roots = append(w.Roots, root)
-		w.visit(ctx, root, 0)
+		w.visit(ctx, root, 0, nil)
 		if w.stopped != nil {
 			return Look{}, w.stopped
 		}
