@@ -50,6 +50,8 @@ export function goalIdea(settings, category, key, back) {
     }
   }
   function preview(idea) {
+    // Retain just the bookmark controls while previewMusic hosts this row.
+    controls.querySelector('.pv-primary')?.remove();
     screen('Music Production Base', '', 'First steps · ' + category);
     const host = node('div', '', 'hc-goal-preview');
     body.append(host);

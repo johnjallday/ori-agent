@@ -7,20 +7,28 @@ import { installLocalCdn } from './helpers/offline-cdn';
 // ORI_DEMO_SPLIT_PROFILE=1 ORI_DEMO_NO_CODEX=1 wt demo [port]
 // Set ORI_GOALS_DEMO to that disposable sandbox, PLAYWRIGHT_BASE_URL to its URL.
 const root = process.env.ORI_GOALS_DEMO;
+const narrow = process.env.ORI_GOALS_WIDTH === '390';
+const theme = process.env.ORI_GOALS_THEME === 'dark' ? 'dark' : 'light';
+const restart = process.env.ORI_GOALS_RESTART === '1';
+const evidence =
+  'tasks/evidence-first-steps-goals/' + (narrow ? '390' : '1366') + '-' + theme + '/';
 test.skip(!root, 'Requires a fresh isolated split demo');
 test.describe.configure({ retries: 0, timeout: 120000 });
 
 test('First Steps from confirmed interests', async ({ page, request, baseURL }) => {
   expect(baseURL).toMatch(/^http:\/\/localhost:\d+$/);
   expect(realpathSync(root!)).toBe(root);
-  expect(root).toMatch(/\/ori-demo\.[^/]+$/);
+  expect(root).toMatch(/\/ori-(?:demo|e2e)\.[^/]+$/);
   expect(readFileSync(join(root!, '.ori-demo-owner'), 'utf8').trim()).toBe(
     'worktree=' + realpathSync('.')
   );
   const home = join(root!, 'home');
   expect(realpathSync(home)).toBe(home);
   expect((await (await request.get('/api/settings/system-paths')).json()).home_dir).toBe(home);
-  await freshGuidedHQ(request);
+  if (!restart) await freshGuidedHQ(request);
+  page.setDefaultTimeout(10000);
+  await page.setViewportSize(narrow ? { width: 390, height: 844 } : { width: 1366, height: 900 });
+  await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: theme });
   await installLocalCdn(page);
   const dialog = page.locator('dialog.home-categories[open]');
   const button = (name: string) => dialog.getByRole('button', { name, exact: true });
@@ -34,7 +42,7 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
       name
     ).toBe(true);
     await page.screenshot({
-      path: 'tasks/evidence-first-steps-goals/' + name + '.png',
+      path: evidence + name + '.png',
       animations: 'disabled'
     });
   };
@@ -54,6 +62,33 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
     await press('Done editing');
   };
   await page.goto('/?view=map');
+  await page.evaluate(name => {
+    document.documentElement.dataset.bsTheme = name;
+  }, theme);
+  if (restart) {
+    const nav = page.locator('nav.destinations');
+    if (narrow) await page.getByRole('button', { name: 'Places', exact: true }).click();
+    await nav.locator('[data-category-toggle="Music Production"]').click();
+    await nav.locator('[data-category-saved="Music Production"]').click();
+    const ideas = page.locator('dialog.idea-dialog[open]');
+    await ideas.getByText('Music Production Base', { exact: true }).click();
+    await expect(ideas).toContainText('Music Project Management');
+    await expect(ideas.getByRole('button', { name: 'Review setup' })).toBeVisible();
+    await page.screenshot({ path: evidence + '06-restarted.png', animations: 'disabled' });
+    await ideas.getByRole('button', { name: 'Not now' }).click();
+    await ideas.getByRole('button', { name: 'Done', exact: true }).click();
+    await open();
+    await press('Choose a goal');
+    await press(production);
+    await press('Track my recording projects');
+    await expect(dialog).toContainText('Blue Train');
+    await expect(dialog).not.toContainText(/Private|logicx/);
+    await expect(button('Unsave idea')).toBeVisible();
+    expect(
+      calls.filter(a => !['open', 'navigation', 'look-open', 'ideas', 'away-summary'].includes(a))
+    ).toEqual([]);
+    return;
+  }
   await open();
   await press('Add categories by hand');
   await add(production);
@@ -61,8 +96,14 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
     await press('Add category');
     await add(name);
   }
+  await press('Add category');
+  await add('Typography'.repeat(6));
   await press('Save categories');
   await expect(button(production)).toBeVisible();
+  await expect(dialog.locator('h2')).toHaveCSS('outline-style', 'none');
+  await expect(dialog.locator('h2')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(button(production)).toBeFocused();
   await shot('02-confirm');
   await press('Skip for now');
   await expect(dialog).toHaveCount(0);
@@ -177,6 +218,7 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
   await press('Preview Music Production Base');
   await expect(dialog).toContainText('Music Project Management');
   await expect(button('Review setup')).toBeVisible();
+  await expect(button('Preview Music Production Base')).toHaveCount(0);
   await press('Save idea');
   await expect(button('Unsave idea')).toBeVisible();
   await shot('04-preview');
@@ -233,4 +275,31 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
   expect(result.shared).toEqual(reviewed.shared);
   expect(result.tickets || []).toHaveLength(0);
   expect(readFileSync(file, 'utf8')).toBe('untouched');
+  expect(readFileSync(join(skip, 'other.logicx'), 'utf8')).toBe('untouched');
+  expect(
+    calls.filter(
+      a =>
+        ![
+          'open',
+          'locations',
+          'add-categories',
+          'navigation',
+          'ideas',
+          'away-summary',
+          'look-open',
+          'look-browse',
+          'look-start'
+        ].includes(a)
+    )
+  ).toEqual([]);
+  await open();
+  await press('Choose locations');
+  await press('Add categories by hand');
+  await add('Woodworking');
+  await press('Save categories');
+  await expect(dialog.locator('.hc-option')).toHaveCount(1);
+  await press('Woodworking');
+  await expect(button('Sketch a small project')).toBeVisible();
+  await press('Other interests');
+  await press('Skip for now');
 });

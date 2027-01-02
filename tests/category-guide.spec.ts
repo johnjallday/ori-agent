@@ -342,6 +342,22 @@ test('Assistant filters the chosen directory, respects exclusions and follows th
     await expect(panel).toContainText('3 findings');
     await expect(panel.locator('.pv-body > .hc-finding')).toHaveCount(3);
     await shot('42-music-findings');
+    await button('Done').click();
+    await page.locator('[data-home-categories]').click();
+    await button('Choose a goal').click();
+    await button('Music Production').click();
+    await button('Track my recording projects').click();
+    await expect(panel).toContainText('the goal “Track my recording projects”');
+    expect(calls).toHaveLength(11);
+    await explore.click();
+    await button('Some of them').click();
+    await expect(panel).toContainText('You said some of the three recording projects are active.');
+    await expect(panel.locator('h2')).toHaveText('Track my recording projects');
+    expect(input(11).goal).toBe('Track my recording projects');
+    expect(input(12).goal).toBe('Track my recording projects');
+    await shot('43-goal-review');
+    await button('View local findings').click();
+    await expect(panel).toContainText('Track my recording projects');
     await button('Not a match for ' + join(albums, 'Album-2')).click();
     await expect(panel).toContainText('2 findings');
     await button('Done').click();
@@ -356,7 +372,7 @@ test('Assistant filters the chosen directory, respects exclusions and follows th
     await expect(category.locator('small')).toHaveText('0 findings');
     await expect(findings.locator('small')).toHaveText('0');
     await button('Skip for now').click();
-    expect(calls).toHaveLength(11);
+    expect(calls).toHaveLength(13);
     for (const call of calls) {
       expect(call.tools || []).toEqual([]);
       expect(call.messages.map(m => m.role)).toEqual(['system', 'user']);

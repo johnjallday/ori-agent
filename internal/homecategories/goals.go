@@ -2,11 +2,12 @@ package homecategories
 
 import "strings"
 
-// Goals are a closed set. A typed draft is never a valid provider input.
+// Production keeps the confirmed studio label distinct from broad Music.
 func Production(category string) bool {
 	return strings.EqualFold(strings.Join(strings.Fields(category), " "), "Music Production")
 }
 
+// ReviewGoal restricts model input to preset outcomes. Drafts stay local.
 func ReviewGoal(category, key string) string {
 	switch key {
 	case "surprise":

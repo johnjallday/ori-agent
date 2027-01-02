@@ -229,6 +229,15 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			}
 		}
 		write = d.Recheck(ctx, fresh) || write
+		if req.Goal != "" {
+			hints, skipped := d.GoalHints(ctx, fresh, req.Hints)
+			for _, hint := range hints {
+				choices = append(choices, hint.Folder)
+				reasons = append(reasons, hint.Reason)
+			}
+			result["hint_reasons"] = reasons
+			result["hints_skipped"] = skipped
+		}
 	}
 	if ctx.Err() != nil {
 		return
@@ -259,15 +268,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			result["picked"] = s.lookChoices.offer(target, look.Roots)
 			result["excluded"] = s.lookChoices.offer(target, d.Looks[req.Category].Excluded)
 		}
-		if req.Goal != "" {
-			hints, skipped := d.GoalHints(ctx, boundary, req.Hints)
-			for _, hint := range hints {
-				choices = append(choices, hint.Folder)
-				reasons = append(reasons, hint.Reason)
-			}
-			result["hint_reasons"] = reasons
-			result["hints_skipped"] = skipped
-		} else {
+		if req.Goal == "" {
 			for _, f := range d.Review.Folders {
 				if f.Category == req.Category {
 					choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})

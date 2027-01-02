@@ -466,7 +466,7 @@ export function firstLook(settings, initial, queue) {
     const browse = button(goal ? 'Choose another folder' : 'Browse Home', () => browseAt([]));
     browse.prepend(icon('folder'));
     bar.append(node('h3', 'Folders to review'), browse);
-    const list = node('section');
+    const list = node('section', '', goal ? 'hc-hints' : '');
     list.append(bar);
     let verify = false;
     const start = approval =>
@@ -481,7 +481,11 @@ export function firstLook(settings, initial, queue) {
         },
         choose
       );
-    const local = button(hasSnapshot ? 'Refresh findings' : 'Scan locally', () => start(), !guide);
+    const local = button(
+      hasSnapshot ? 'Refresh findings' : 'Scan locally',
+      () => start(),
+      !!goal || !guide
+    );
     const assisted = button('Explore with my Assistant', () => start(guide.review), true);
     assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
     const confirm = button('Review selected folders', reviewScope, true);
@@ -539,7 +543,7 @@ export function firstLook(settings, initial, queue) {
         toggle(row, checked);
         update();
       });
-      if (row.reason && goal) choice.lastChild.append(node('small', row.reason, 'hc-reasons'));
+      if (row.reason && goal) choice.lastChild.append(node('small', row.reason, 'hc-hint-reason'));
       list.append(choice);
     }
     update();

@@ -2234,3 +2234,17 @@
   display: block;
   overflow-wrap: anywhere;
 }
+.home-categories .hc-hints .hc-folder-choice:has(input) {
+  padding: 0.7rem;
+  background: var(--pv-surface);
+  border: 1px solid var(--pv-rule);
+  border-radius: 12px;
+  margin-block: 0.55rem;
+}
+.home-categories .hc-hints .hc-folder-choice:has(:checked) {
+  background: var(--pv-mild);
+  border-color: var(--pv-accent);
+}
+.home-categories small.hc-hint-reason {
+  color: var(--pv-accent);
+}
