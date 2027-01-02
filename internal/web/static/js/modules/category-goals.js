@@ -62,7 +62,7 @@ export function chooseGoal(settings, name, other) {
       list.append(
         option(goal.title, goal.detail, goal.glyph, () => {
           if (!goal.files) return plan(goal);
-          firstLook({ ...settings, back: menu }, name);
+          firstLook({ ...settings, back: menu, goal, plan: () => plan(goal) }, name);
         })
       );
     }

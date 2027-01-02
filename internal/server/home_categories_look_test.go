@@ -115,3 +115,57 @@ func TestCategoryLookOnlyStartsInExactReviewedLocation(t *testing.T) {
 	req["revision"] = scan["revision"]
 	call(409)
 }
+
+func TestCategoryGoalHintsNeverAssignOrApproveStaleDirectories(t *testing.T) {
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, "Documents", "REAPER Projects")
+	if err := os.MkdirAll(dir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	f := newDraftServerFixtureWithHome(t, home)
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	req := map[string]any{"hq": f.hqID, "roots": []string{"documents"}}
+	call := func(action string, code int) map[string]any {
+		t.Helper()
+		req["action"] = action
+		return localMemoryPost(t, f, "/api/personal-assistant/home-categories", req, code)
+	}
+	req["revision"] = call("scan-discover", 200)["revision"]
+	req["labels"] = []string{"Music Production", "Travel"}
+	before := call("add-categories", 200)
+	req["revision"] = before["revision"]
+	look := map[string]any{"category": "Music Production", "goal": "track", "hints": []string{}}
+	req["look"] = look
+	if len(call("look-open", 200)["choices"].([]any)) != 0 {
+		t.Fatal("ignored explicit empty selection")
+	}
+	delete(look, "hints")
+	hints := call("look-open", 200)
+	if hints["look"] != nil || hints["look_revision"] != before["revision"] || !strings.Contains(fmt.Sprint(hints["hint_reasons"]), "reaper") {
+		t.Fatal(hints)
+	}
+	key := hints["choices"].([]any)[0].(map[string]any)["id"]
+	if key == before["folders"].([]any)[0].(map[string]any)["id"] {
+		t.Fatal("saved identity exposed as picker key")
+	}
+	look["picks"] = []any{key}
+	look["category"] = "Travel"
+	look["goal"] = "find"
+	call("look-start", 409)
+	look["category"] = "Music Production"
+	look["goal"] = "track"
+	if err := os.Rename(dir, dir+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0750); err != nil {
+		t.Fatal(err)
+	}
+	call("look-start", 409)
+	after := call("open", 200)
+	if fmt.Sprint(before) != fmt.Sprint(after) {
+		t.Fatal(before, after)
+	}
+}

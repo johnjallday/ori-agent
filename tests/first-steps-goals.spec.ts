@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { freshGuidedHQ } from './helpers/fresh-guided-hq';
 import { installLocalCdn } from './helpers/offline-cdn';
@@ -105,4 +105,65 @@ test('First Steps from confirmed interests', async ({ page, request, baseURL }) 
     )
   ).toEqual([]);
   expect(calls.filter(a => a === 'add-categories')).toHaveLength(1);
+
+  // A separate, explicitly requested names-only review. No grouping or model.
+  const pa = (await (await request.get('/api/personal-assistant')).json()).personal_assistant;
+  const categories = async (action: string, fields = {}) => {
+    const res = await request.post('/api/personal-assistant/home-categories', {
+      headers: { Origin: baseURL! },
+      data: { hq: pa.hq_workspace_id, action, ...fields }
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    return res.json();
+  };
+  const docs = join(home, 'Documents');
+  const project = join(docs, 'REAPER Projects');
+  const skip = join(project, 'Private');
+  const song = join(project, 'Blue Train');
+  for (const path of [song, skip, join(docs, 'Album Sessions'), join(docs, 'Projects')]) {
+    mkdirSync(path, { recursive: true, mode: 0o750 });
+    expect(realpathSync(path)).toBe(path);
+  }
+  const file = join(song, 'take.rpp');
+  for (const path of [file, join(skip, 'other.logicx')])
+    writeFileSync(path, 'untouched', { flag: 'wx', mode: 0o600 });
+  const { revision } = await categories('open');
+  const reviewed = await categories('scan-discover', { revision, roots: ['documents'] });
+  expect(reviewed.folders.every((f: { category: string }) => !f.category)).toBeTruthy();
+  await open();
+  await press('Choose a goal');
+  await press(production);
+  await press('Surprise me');
+  await expect(dialog).toContainText('Folder name includes “reaper”');
+  await press('Start without folders');
+  await expect(dialog.locator('ol')).toBeVisible();
+  await press('Other goals');
+  await press('Track my recording projects');
+  const check = (path: string) => dialog.getByRole('checkbox', { name: path, exact: true });
+  await expect(check(project)).not.toBeChecked();
+  await expect(check(join(docs, 'Projects'))).toHaveCount(0);
+  await expect(button('Review selected folders')).toBeDisabled();
+  await check(project).check();
+  await shot('03-suggestions');
+  await press('Review selected folders');
+  await press('Exclude subfolders');
+  await press('Open ' + docs);
+  await press('Open ' + project);
+  await check(skip).uncheck();
+  await press('Review selection (1)');
+  await press('Review selected folders');
+  await expect(dialog).toContainText('Exclude · ' + skip);
+  await shot('03-review');
+  expect(calls).not.toContain('look-start');
+  await press('Scan locally');
+  await expect(dialog).toContainText('Blue Train');
+  await expect(dialog).not.toContainText(/Private|logicx/);
+  await expect(dialog).toContainText('Excluded folder');
+  expect(calls.filter(a => a === 'look-start')).toHaveLength(1);
+  expect(calls).not.toContain('look-guide');
+  const result = await categories('open');
+  expect(result.folders).toEqual(reviewed.folders);
+  expect(result.shared).toEqual(reviewed.shared);
+  expect(result.tickets || []).toHaveLength(0);
+  expect(readFileSync(file, 'utf8')).toBe('untouched');
 });

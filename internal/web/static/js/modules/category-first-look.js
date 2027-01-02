@@ -148,6 +148,8 @@ export function firstLook(settings, initial, queue) {
   const {
     hq,
     ideaButton,
+    goal,
+    plan,
     dialog,
     body,
     actions,
@@ -207,6 +209,7 @@ export function firstLook(settings, initial, queue) {
   }
   let pending, guide;
   let hasSnapshot = false;
+  let hintsSkipped = false;
   let tree = [];
   function accept(data) {
     if (!data.look_revision) return;
@@ -220,10 +223,13 @@ export function firstLook(settings, initial, queue) {
     saved.saved_looks = [...reviews];
     selected = new Map();
     excluded = new Map();
-    options = new Map(data.choices.map(row => [row.path, row]));
+    hintsSkipped = data.hints_skipped;
+    options = new Map(
+      data.choices.map((row, i) => [row.path, { ...row, reason: data.hint_reasons?.[i] }])
+    );
     for (const row of data.picked || []) {
       selected.set(row.path, row.id);
-      options.set(row.path, row);
+      options.set(row.path, { ...row, reason: 'Selected in the saved review' });
     }
     for (const row of data.excluded || []) {
       excluded.set(row.path, row.id);
@@ -238,7 +244,7 @@ export function firstLook(settings, initial, queue) {
     back();
   };
   function focus() {
-    if (saved.categories.length < 2) return;
+    if (goal || saved.categories.length < 2) return;
     const label = node('label', 'Category');
     const menu = pick(saved.categories, 'Category to explore');
     menu.value = category;
@@ -287,7 +293,11 @@ export function firstLook(settings, initial, queue) {
     try {
       const data = await request(
         action,
-        { revision: saved.revision, review: guidance?.review, look: { category, ...fields } },
+        {
+          revision: saved.revision,
+          review: guidance?.review,
+          look: { category, goal: goal?.key, hints: goal ? settings.hints : undefined, ...fields }
+        },
         current.signal
       );
       // Resolve navigation from the same visible workspace tree as Places.
@@ -323,6 +333,18 @@ export function firstLook(settings, initial, queue) {
         else if (action === 'look-browse') {
           cancel();
           error.textContent = e.message;
+        } else if (goal) {
+          stop();
+          screen(
+            goal.title,
+            'Your review could not be verified. Reopen Categories to check your folders, or use a plan without them.',
+            category
+          );
+          error.textContent = e.message;
+          actions.append(
+            button('Reopen Categories', () => refresh()),
+            button('Start without folders', plan)
+          );
         } else {
           stop();
           dialog.removeEventListener('close', stop);
@@ -397,15 +419,40 @@ export function firstLook(settings, initial, queue) {
   }
   function choose() {
     if (queue) return browseAt([]);
-    screen('Explore ' + category);
+    screen(
+      goal?.title || 'Explore ' + category,
+      '',
+      goal ? 'First steps · ' + category : undefined
+    );
     focus();
     const intro = node('div', '', 'hc-speaker');
     const message = node('div');
-    message.append(node('strong', 'Where should I look?'), node('p', invitationCopy(category)[1]));
+    if (goal)
+      message.append(
+        node(
+          'p',
+          options.size
+            ? 'Choose where to look this time. Suggestions use your earlier review and don’t change folder groups.'
+            : 'Choose a folder or start with a plan. No suggestions were available from your earlier review.'
+        )
+      );
+    else
+      message.append(
+        node('strong', 'Where should I look?'),
+        node('p', invitationCopy(category)[1])
+      );
     intro.append(portraitFor(hq), message);
     body.append(intro);
     const bar = node('div', '', 'hc-bar');
-    const browse = button('Browse Home', () => browseAt([]));
+    if (hintsSkipped)
+      body.append(
+        node(
+          'small',
+          'Some suggestions changed, were unavailable or could not be shown.',
+          'hc-warning'
+        )
+      );
+    const browse = button(goal ? 'Choose another folder' : 'Browse Home', () => browseAt([]));
     browse.prepend(icon('folder'));
     bar.append(node('h3', 'Folders to review'), browse);
     const list = node('section');
@@ -426,21 +473,49 @@ export function firstLook(settings, initial, queue) {
     const local = button(hasSnapshot ? 'Refresh findings' : 'Scan locally', () => start(), !guide);
     const assisted = button('Explore with my Assistant', () => start(guide.review), true);
     assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
+    const confirm = button('Review selected folders', reviewScope, true);
+    function reviewScope() {
+      screen(
+        'Review selected folders',
+        'One local review of names, file types and project markers. No file contents, grouping, model sharing or ongoing access.',
+        category
+      );
+      body.append(
+        ticketDetails({
+          category: goal.title,
+          roots: [...selected.keys()],
+          excluded: exclusions().map(([path]) => path),
+          depth: 3
+        })
+      );
+      body.append(
+        node(
+          'small',
+          'Up to 500 folders or 5,000 entries. Hidden folders, links and cloud-only items are skipped.'
+        )
+      );
+      body.append(button('Exclude subfolders', () => browseAt([])));
+      if (hasSnapshot)
+        body.append(node('small', 'Starting replaces the saved findings for this category.'));
+      actions.append(button('Change folders', choose), local);
+    }
     const count = node('small');
     const update = () => {
-      local.disabled = assisted.disabled = !selected.size || selected.size > 12;
+      confirm.disabled = local.disabled = assisted.disabled = !selected.size || selected.size > 12;
       const skipped = picks().exclude.length;
       count.textContent =
         selected.size +
         ' of 12 folders selected' +
         (skipped ? ' · ' + skipped + ' excluded' : '') +
-        '. Use Browse Home to exclude subfolders.';
+        (goal
+          ? '. You can exclude subfolders before starting.'
+          : '. Use Browse Home to exclude subfolders.');
       for (const input of list.querySelectorAll('input')) {
         const path = input.getAttribute('aria-label');
         input.checked = included(path);
       }
     };
-    if (!options.size)
+    if (!options.size && !goal)
       list.append(
         node(
           'small',
@@ -448,13 +523,14 @@ export function firstLook(settings, initial, queue) {
           'hc-empty'
         )
       );
-    for (const row of options.values())
-      list.append(
-        folderCheck(row, included(row.path), checked => {
-          toggle(row, checked);
-          update();
-        })
-      );
+    for (const row of options.values()) {
+      const choice = folderCheck(row, included(row.path), checked => {
+        toggle(row, checked);
+        update();
+      });
+      if (row.reason && goal) choice.lastChild.append(node('small', row.reason, 'hc-reasons'));
+      list.append(choice);
+    }
     update();
     list.append(count);
     body.append(
@@ -465,6 +541,12 @@ export function firstLook(settings, initial, queue) {
         'hc-guide-note'
       )
     );
+    if (goal) {
+      body.append(button('Start without folders', plan));
+      if (hasSnapshot) body.append(button('View saved findings', () => open(category)));
+      actions.append(button('Other goals', leave), confirm);
+      return;
+    }
     if (['software', 'software development'].includes(categoryKey(category))) {
       const git = check('Verify Git checkouts this time', false, on => {
         verify = on;
@@ -781,8 +863,8 @@ export function firstLook(settings, initial, queue) {
       body.append(rest);
     }
     actions.append(
-      button('Back to categories', leave),
-      button('Review & refresh', choose),
+      button(goal ? 'Other goals' : 'Back to categories', leave),
+      button(goal ? 'Change folders' : 'Review & refresh', choose),
       button('Done', finish, true)
     );
   }

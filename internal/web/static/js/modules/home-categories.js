@@ -263,7 +263,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
         'Add names like Music Production or Travel. No scan or model needed.'
       );
       categoryIdeas(body, actions, error, saved.categories || [], null, choose, labels =>
-        saveIdeas(labels, [])
+        saveIdeas(labels)
       );
     });
     manual.className = 'hc-link';
@@ -803,7 +803,9 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
     if (!names.length) return back();
     const again = () => showSavedIdeas(labels, previous);
     const manage = () => review(saved, { approved: names, previous });
-    interests(lookOptions(), names, manage, name => chooseGoal(lookOptions(), name, again));
+    interests(lookOptions(), names, manage, name =>
+      chooseGoal({ ...lookOptions(), hints: previous }, name, again)
+    );
   }
 
   function suggestions(rows, targets, failure = '') {

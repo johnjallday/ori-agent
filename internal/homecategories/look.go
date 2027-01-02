@@ -355,6 +355,13 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 			continue
 		}
 		path := filepath.Join(loc.Path, name)
+		child := w.location(path)
+		if w.excluded(child) {
+			if w.shared == nil {
+				w.gap(loc.Path, "Excluded folder")
+			}
+			continue
+		}
 		if folderdigest.IsProjectBundle(name) {
 			evidence.observe(&row, name, true)
 			row.Files++
@@ -362,13 +369,6 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		}
 		if folderdigest.IsSkippedTree(name) || !w.allowed(path) {
 			w.gap(loc.Path, "Protected or skipped folder")
-			continue
-		}
-		child := w.location(path)
-		if w.excluded(child) {
-			if w.shared == nil {
-				w.gap(loc.Path, "Excluded folder")
-			}
 			continue
 		}
 		evidence.observe(&row, name, true)

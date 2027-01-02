@@ -19,6 +19,8 @@ func ticketBinding(b personalassistant.KnowledgeBinding) string {
 }
 
 type lookRequest struct {
+	Goal         string   `json:"goal"`
+	Hints        []string `json:"hints"`
 	KeepCategory string   `json:"keep_category"`
 	KeepKeys     []string `json:"keep_keys"`
 	Depth        *int     `json:"depth"`
@@ -146,7 +148,8 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 	write := false
 	before := target
 	var explore string
-	var choices []homecategories.Location
+	var reasons []string
+	var choices, approved []homecategories.Location
 	switch action {
 	case "look-open":
 		// No discovery, refresh or pointer read on replay.
@@ -188,6 +191,13 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			return
 		}
 		boundary.Excluded = excluded
+		if req.Goal != "" {
+			if !boundary.CurrentSelection(roots) {
+				expired()
+				return
+			}
+			approved = roots
+		}
 		boundary.CheckGit = req.CheckGit
 		look, err := boundary.Inspect(ctx, roots)
 		if err != nil {
@@ -206,6 +216,13 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			return
 		}
 		fresh.Category = req.Category
+		if approved != nil {
+			fresh.Excluded = boundary.Excluded
+			if !fresh.CurrentSelection(approved) {
+				expired()
+				return
+			}
+		}
 		write = d.Recheck(ctx, fresh) || write
 	}
 	if ctx.Err() != nil {
@@ -237,9 +254,19 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			result["picked"] = s.lookChoices.offer(target, look.Roots)
 			result["excluded"] = s.lookChoices.offer(target, d.Looks[req.Category].Excluded)
 		}
-		for _, f := range d.Review.Folders {
-			if f.Category == req.Category {
-				choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})
+		if req.Goal != "" {
+			hints, skipped := d.GoalHints(ctx, boundary, req.Hints)
+			for _, hint := range hints {
+				choices = append(choices, hint.Folder)
+				reasons = append(reasons, hint.Reason)
+			}
+			result["hint_reasons"] = reasons
+			result["hints_skipped"] = skipped
+		} else {
+			for _, f := range d.Review.Folders {
+				if f.Category == req.Category {
+					choices = append(choices, homecategories.Location{Path: f.Path, ID: f.ID})
+				}
 			}
 		}
 	}
