@@ -39,6 +39,7 @@ func (d *Document) reconcileLooks() {
 }
 
 func (d *Document) RememberLook(b Boundary, l Look) {
+	delete(d.Away, b.Category)
 	if d.Looks == nil {
 		d.Looks = make(map[string]SavedLook)
 	}
@@ -50,6 +51,7 @@ func (d *Document) Dismiss(name, id string) error {
 	if !ok || id == "" || !slices.ContainsFunc(saved.Snapshot.Rows, func(row Finding) bool { return row.ID == id }) {
 		return ErrEdit
 	}
+	delete(d.Away, name)
 	if d.Dismissals == nil {
 		d.Dismissals = make(map[string]map[string]bool)
 	}

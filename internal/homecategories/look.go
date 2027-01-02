@@ -223,8 +223,9 @@ func (l *Look) gap(path, reason string) {
 type walk struct {
 	Boundary
 	Look
-	remaining int
-	deadline  time.Time
+	depthLimit int
+	remaining  int
+	deadline   time.Time
 }
 
 func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
@@ -241,7 +242,7 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 			}
 		}
 	}
-	w := walk{Boundary: b, Look: Look{Roots: roots, Rows: []Finding{}}, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit)}
+	w := walk{Boundary: b, depthLimit: maxDepth, Look: Look{Roots: roots, Rows: []Finding{}}, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit)}
 	for _, r := range roots {
 		w.visit(ctx, r, 0)
 	}
@@ -339,7 +340,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		}
 		evidence.observe(&row, name, true)
 		row.Folders++
-		if depth >= maxDepth {
+		if depth >= w.depthLimit {
 			w.gap(path, "Depth limit")
 			continue
 		}

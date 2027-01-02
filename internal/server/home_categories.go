@@ -16,13 +16,18 @@ import (
 // The look endpoints recheck folder access before returning findings.
 type categoryReviewView struct {
 	homecategories.Review
-	SavedLooks []string `json:"saved_looks,omitempty"`
+	Confirmed  []string                    `json:"confirmed,omitempty"`
+	Tickets    []homecategories.TicketView `json:"tickets,omitempty"`
+	SavedLooks []string                    `json:"saved_looks,omitempty"`
 }
 
-func localCategoryReview(review homecategories.Review, looks map[string]homecategories.SavedLook) categoryReviewView {
-	view := categoryReviewView{Review: review}
+func localCategoryReview(review homecategories.Review, d homecategories.Document, binding string) categoryReviewView {
+	view := categoryReviewView{Review: review, Tickets: d.Pending(binding)}
 	for _, name := range review.Categories {
-		if _, ok := looks[name]; ok {
+		if d.Confirmed(name) {
+			view.Confirmed = append(view.Confirmed, name)
+		}
+		if _, ok := d.Looks[name]; ok {
 			view.SavedLooks = append(view.SavedLooks, name)
 		}
 	}
@@ -111,7 +116,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			orihttp.Success(w, map[string]any{"categories": items})
 		} else {
-			orihttp.Success(w, localCategoryReview(d.Review, d.Looks))
+			orihttp.Success(w, localCategoryReview(d.Review, d, digestOf(binding)))
 		}
 		return
 	}
@@ -120,6 +125,31 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "away-queue", "away-withdraw":
+		ticket := req.Look
+		key := digestOf(binding)
+		if req.Action == "away-withdraw" {
+			err = d.Withdraw(key, ticket.Category, ticket.Ticket)
+		} else {
+			boundary, e := s.Handlers.Session.CategoryLookBoundary(scope)
+			if e != nil || s.away == nil {
+				orihttp.ServiceUnavailable(w, "Away Mode is unavailable.")
+				return
+			}
+			target := lookTarget{binding, d.Review.Revision, ticket.Category}
+			boundary.Category = ticket.Category
+			roots, excluded, ok := s.lookChoices.selection(target, ticket)
+			if !ok || ticket.Depth == nil || ticket.CheckGit || ticket.Explore != "" || ticket.Ticket != "" {
+				orihttp.Conflict(w, "Choose folders and a depth again.")
+				return
+			}
+			boundary.Excluded = excluded
+			err = d.Queue(boundary, key, roots, *ticket.Depth)
+		}
+		if err != nil {
+			orihttp.Conflict(w, "This choice changed or expired. Reopen Categories to check your tickets.")
+			return
+		}
 	case "look-guide":
 		s.categoryGuide(w, r, store, scope, lookTarget{binding, d.Review.Revision, req.Look.Category}, req.Review, req.Look)
 		return
@@ -184,6 +214,6 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		orihttp.InternalError(w, "Couldn’t save your changes. Try again.")
 	default:
-		orihttp.Success(w, localCategoryReview(review, d.Looks))
+		orihttp.Success(w, localCategoryReview(review, d, digestOf(binding)))
 	}
 }

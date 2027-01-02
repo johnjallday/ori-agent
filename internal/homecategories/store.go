@@ -27,6 +27,7 @@ func Scope(owner, hq, assistant string) string {
 // separate from current observations so a retry after an inaccessible root
 // can recover an assignment without displaying an obsolete path.
 type Document struct {
+	Away        map[string]Ticket          `json:",omitempty"`
 	Looks       map[string]SavedLook       `json:",omitempty"`
 	Dismissals  map[string]map[string]bool `json:",omitempty"`
 	Review      Review
@@ -49,9 +50,17 @@ type undoEdit struct {
 type Store struct{ DB *sql.DB }
 
 func (s Store) Read(ctx context.Context, scope string) (Document, error) {
+	return ReadFrom(ctx, s.DB, scope)
+}
+
+// ReadFrom and SaveTo also accept the transaction that owns the Away
+// session. No filesystem or policy calls run under that transaction.
+func ReadFrom(ctx context.Context, db interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}, scope string) (Document, error) {
 	var d Document
 	var data, revision string
-	err := s.DB.QueryRowContext(ctx, "SELECT revision,document FROM home_categories WHERE scope=?", scope).Scan(&revision, &data)
+	err := db.QueryRowContext(ctx, "SELECT revision,document FROM home_categories WHERE scope=?", scope).Scan(&revision, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Document{Corrections: map[string]string{}}, nil
 	}
@@ -67,7 +76,14 @@ func (s Store) Read(ctx context.Context, scope string) (Document, error) {
 // Save replaces the entire state in one compare-and-swap. A slow scan or
 // stale tab cannot overwrite a later decision, including a revocation.
 func (s Store) Save(ctx context.Context, scope string, d Document) (Review, error) {
+	return SaveTo(ctx, s.DB, scope, d)
+}
+
+func SaveTo(ctx context.Context, db interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}, scope string, d Document) (Review, error) {
 	d.reconcileLooks()
+	d.reconcileTickets()
 	d.Review.Shared = d.Review.currentSharing()
 	previous := d.Review.Revision
 	d.Review.Revision = rand.Text()
@@ -78,9 +94,9 @@ func (s Store) Save(ctx context.Context, scope string, d Document) (Review, erro
 	}
 	var result sql.Result
 	if previous == "" {
-		result, err = s.DB.ExecContext(ctx, "INSERT INTO home_categories(scope,revision,document) VALUES(?,?,?) ON CONFLICT(scope) DO NOTHING", scope, d.Review.Revision, string(data))
+		result, err = db.ExecContext(ctx, "INSERT INTO home_categories(scope,revision,document) VALUES(?,?,?) ON CONFLICT(scope) DO NOTHING", scope, d.Review.Revision, string(data))
 	} else {
-		result, err = s.DB.ExecContext(ctx, "UPDATE home_categories SET revision=?,document=? WHERE scope=? AND revision=?", d.Review.Revision, string(data), scope, previous)
+		result, err = db.ExecContext(ctx, "UPDATE home_categories SET revision=?,document=? WHERE scope=? AND revision=?", d.Review.Revision, string(data), scope, previous)
 	}
 	if err != nil {
 		return Review{}, err

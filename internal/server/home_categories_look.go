@@ -13,6 +13,8 @@ import (
 )
 
 type lookRequest struct {
+	Depth    *int     `json:"depth"`
+	Ticket   string   `json:"ticket"`
 	Explore  string   `json:"explore"`
 	Answer   string   `json:"answer"`
 	Finding  string   `json:"finding"`
@@ -69,6 +71,29 @@ func (c *lookChoices) resolve(target lookTarget, key string) (homecategories.Loc
 	return p.folder, ok && p.target == target && time.Now().Before(p.expires)
 }
 
+func (c *lookChoices) selection(target lookTarget, req lookRequest) (roots, excluded []homecategories.Location, ok bool) {
+	if len(req.Picks) > homecategories.MaxPicks || len(req.Exclude) > 500 {
+		return nil, nil, false
+	}
+	resolve := func(keys []string) ([]homecategories.Location, bool) {
+		var out []homecategories.Location
+		for _, key := range keys {
+			loc, valid := c.resolve(target, key)
+			if !valid {
+				return nil, false
+			}
+			out = append(out, loc)
+		}
+		return out, true
+	}
+	roots, ok = resolve(req.Picks)
+	if !ok {
+		return nil, nil, false
+	}
+	excluded, ok = resolve(req.Exclude)
+	return
+}
+
 func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store homecategories.Store, scope string, binding personalassistant.KnowledgeBinding, d homecategories.Document, action string, req lookRequest) {
 	ctx := r.Context()
 	target := lookTarget{binding, d.Review.Revision, req.Category}
@@ -101,6 +126,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		write = true
 	case "look-forget":
 		delete(d.Looks, req.Category)
+		delete(d.Away, req.Category)
 		write = true
 	case "look-browse":
 		var parent homecategories.Location
@@ -124,23 +150,12 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 			orihttp.BadRequest(w, "Too many folder choices.")
 			return
 		}
-		for _, key := range req.Exclude {
-			folder, ok := s.lookChoices.resolve(target, key)
-			if !ok {
-				expired()
-				return
-			}
-			boundary.Excluded = append(boundary.Excluded, folder)
+		roots, excluded, ok := s.lookChoices.selection(target, req)
+		if !ok {
+			expired()
+			return
 		}
-		var roots []homecategories.Location
-		for _, key := range req.Picks {
-			folder, ok := s.lookChoices.resolve(target, key)
-			if !ok {
-				expired()
-				return
-			}
-			roots = append(roots, folder)
-		}
+		boundary.Excluded = excluded
 		boundary.CheckGit = req.CheckGit
 		look, err := boundary.Inspect(ctx, roots)
 		if err != nil {
@@ -181,6 +196,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 	}
 	if action != "look-browse" {
 		result["look_revision"] = target.revision
+		result["tickets"] = d.Pending(digestOf(binding))
 		look := d.VisibleLook(req.Category)
 		result["guide"] = s.offerGuide(ctx, before, target, look, explore)
 		if look != nil {
