@@ -45,14 +45,20 @@ export function savedSummary(scan, selected) {
   return box;
 }
 
-export function savedChoice(scans, selected, activate) {
+export function savedChoice(scans, selected, activate, tickets) {
   const select = node('select');
   const preview = node('div');
   const current = () => scans?.find(scan => scan.id === select.value);
   const update = () => {
     const scan = current();
     const scope = [...selected.values()];
-    activate.disabled = !scope.length || Boolean(scan && !savedOverlap(scan, scope).length);
+    activate.disabled = tickets?.checked
+      ? Boolean(scan)
+      : !scope.length || Boolean(scan && !savedOverlap(scan, scope).length);
+    if (tickets) {
+      tickets.disabled = Boolean(scan);
+      select.disabled = tickets.checked;
+    }
     preview.replaceChildren(...(scan ? [savedSummary(scan, scope)] : []));
   };
   if (!scans?.length) return { current, update };

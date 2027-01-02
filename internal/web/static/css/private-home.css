@@ -2096,3 +2096,25 @@
     font-size: 0.8rem;
   }
 }
+
+.hc-away:not(:empty) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+.hc-away-ticket {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.85rem;
+  margin-block: 0.65rem;
+  border: 1px solid var(--pv-rule, currentColor);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+.hc-away-ticket button {
+  justify-self: start;
+}

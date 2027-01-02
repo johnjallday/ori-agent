@@ -74,6 +74,12 @@ func (s *Service) stage(ctx context.Context, owner, key string, run session, fil
 	return tx.Commit()
 }
 
+// One worker per profile. Discard any uncommitted staging from a crash.
+func (s *Service) clearStage(ctx context.Context, owner string, run session) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=? AND (? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?))`, owner, !run.requiresClaim(), owner, run.persisted)
+	return err
+}
+
 // Publish one immutable work list for this session and folder. A crash
 // before commit has not begun any content reads; a crash afterwards never
 // substitutes a later listing (or another version at the same path).
@@ -98,18 +104,13 @@ func (s *Service) inventory(ctx context.Context, owner string, run session, sel 
 		_, ok := s.current(ctx, owner, sel)
 		return ok && run.checkSession(ctx, s.db, owner) == nil
 	}
-	// One worker per profile. Discard any uncommitted staging from a crash.
-	clearStage := func(ctx context.Context) error {
-		_, err := s.db.ExecContext(ctx, `DELETE FROM away_inventory WHERE owner=? AND (? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?))`, owner, run.Criteria == nil && !run.chosen(), owner, run.persisted)
-		return err
-	}
-	if err = clearStage(ctx); err != nil {
+	if err = s.clearStage(ctx, owner, run); err != nil {
 		return false, err
 	}
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_ = clearStage(cleanup)
+		_ = s.clearStage(cleanup, owner, run)
 	}()
 	var stageErr error
 	unavailable, err := root.Inventory(ctx, current, func(files []filesearch.AwayFile) error {
@@ -178,7 +179,7 @@ func (s *Service) skip(ctx context.Context, owner string, run session, sel Selec
 	return changedOne(s.db.ExecContext(ctx, `INSERT INTO away_coverage(owner,scope,run,problem) SELECT ?,?,?,?
 		WHERE ? OR EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?)
 		ON CONFLICT(owner,scope) DO UPDATE SET run=excluded.run,problem=excluded.problem,
-		unavailable=CASE WHEN run=excluded.run THEN unavailable ELSE 0 END`, owner, sel.Proof, run.ID, revoked, run.Criteria == nil && !run.chosen(), owner, run.persisted))
+		unavailable=CASE WHEN run=excluded.run THEN unavailable ELSE 0 END`, owner, sel.Proof, run.ID, revoked, !run.requiresClaim(), owner, run.persisted))
 }
 
 func (s *Service) pending(ctx context.Context, owner, id, proof string) ([]filesearch.AwayFile, error) {
@@ -280,6 +281,17 @@ func (s *Service) forget(ctx context.Context, owner string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// Read and release exactly the session being deleted. An activation
+	// cannot enter the gap between this read and the forget transaction.
+	run, err := s.loadFrom(ctx, tx, owner)
+	if err != nil {
+		return err
+	}
+	if run.Categories != nil && run.State != "complete" {
+		if err := releaseCategories(ctx, tx, run); err != nil {
+			return err
+		}
+	}
 	for _, q := range []string{`DELETE FROM away_saved_links WHERE owner=?`, `DELETE FROM away_saved_scans WHERE owner=?`, `DELETE FROM away_connections WHERE owner=?`, `DELETE FROM away_sharing WHERE owner=?`, `DELETE FROM away_inventory WHERE owner=?`, `DELETE FROM away_learning WHERE owner=?`, `DELETE FROM away_files WHERE owner=?`, `DELETE FROM away_seen WHERE owner=?`, `DELETE FROM away_history WHERE owner=?`, `DELETE FROM away_coverage WHERE owner=?`, `DELETE FROM away_sessions WHERE owner=?`, `DELETE FROM away_epochs WHERE owner=?`} {
 		if _, err = tx.ExecContext(ctx, q, owner); err != nil {
 			return err

@@ -6,12 +6,12 @@
 # --scan for ordinary scans, --question for custom Discovery Reports, or
 # --chat-scan for private requests in both drawer conversations, or --chosen
 # for one-time scans with a simulated native picker, --saved for saved scans, --collections for private smart collections,
-# or --entries for opening Scan files from a search or a workspace.
+# --categories for category tickets, or --entries for Scan files from a search or workspace.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 port="${1:-19831}"
 mode="${2:-}"
-[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen || $mode == --saved || $mode == --collections || $mode == --entries ]] || exit 2
+[[ -z $mode || $mode == --files || $mode == --managers || $mode == --history || $mode == --connections || $mode == --references || $mode == --scan || $mode == --question || $mode == --chat-scan || $mode == --chosen || $mode == --saved || $mode == --collections || $mode == --entries || $mode == --categories ]] || exit 2
 [[ $(uname -s) == Darwin && $port =~ ^[0-9]+$ ]] || exit 2
 if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null; then
   echo "Port $port is busy." >&2
@@ -51,6 +51,28 @@ replace = {
     str(reader): str(barrier),
     str(root / 'internal/awayreview/mac_darwin.go'): str(root / 'internal/awayreview/testdata/sensors.go.fixture')
 }
+if sys.argv[2] == '--categories':
+    # Count the actual listings, independently of the results that make
+    # it into the report. No tracing code ships in the application.
+    source = root / 'internal/homecategories/away.go'
+    trace = run / 'category-trace.go.fixture'
+    mark = 'page.entries = append(page.entries, entries...)'
+    assert source.read_text().count(mark) == 1
+    trace.write_text(source.read_text().replace(mark, """
+        {
+        home, err := os.UserHomeDir()
+        if err != nil || filepath.Dir(filepath.Dir(home)) != os.Getenv("ORI_AWAY_TEST_ROOT") { panic("not isolated") }
+        log, err := os.OpenFile(filepath.Join(home, "ticket-listings"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+        if err != nil { panic(err) }
+        if _, err = log.WriteString(loc.Path + "\\n"); err != nil { panic(err) }
+        if err = log.Close(); err != nil { panic(err) }
+        if _, hold := os.Stat(filepath.Join(home, "hold-ticket")); hold == nil {
+            <-ctx.Done()
+            return nil, false, ctx.Err()
+        }
+        }
+        """ + mark))
+    replace[str(source)] = str(trace)
 if sys.argv[2] in ('--chosen', '--saved', '--collections'):
     replace[str(root / 'internal/server/search_folder_picker.go')] = str(root / 'internal/server/testdata/scan_picker.go.fixture')
     # Record actual directory listings and content reads, not just the
@@ -131,6 +153,7 @@ grep -Fxq "worktree=$(pwd -P)" "${homes[0]}"
 home="${homes[0]%/*}"
 phase() {
   local spec=tests/away-file-review.spec.ts
+  if [[ $mode == --categories ]]; then spec=tests/category-away.spec.ts; fi
   if [[ $mode == --files ]]; then spec=tests/file-understanding.spec.ts; fi
   if [[ $mode == --managers ]]; then spec=tests/file-manager-intelligence.spec.ts; fi
   if [[ $mode == --history ]]; then spec=tests/while-you-were-away.spec.ts; fi
@@ -140,7 +163,9 @@ phase() {
   if [[ $mode == --chosen ]]; then spec=tests/chosen-folder.spec.ts; fi
   ./scripts/e2e.sh --wait 180 --port "$port" --env "ORI_AWAY_DEMO=$home" --env "ORI_AWAY_STEP=$1" "$spec" -- --retries=0 --reporter=line
 }
-if [[ $mode == --chosen ]]; then
+if [[ $mode == --categories ]]; then
+  phase categories
+elif [[ $mode == --chosen ]]; then
   phase pick
   phase volume
   exit 0
@@ -174,7 +199,9 @@ stop
 unset ORI_AWAY_INTERRUPT
 ./scripts/demo-server.sh "$port" "$home" >"$run/restart.log" 2>&1 &
 server=$!
-if [[ $mode == --collections ]]; then
+if [[ $mode == --categories ]]; then
+  phase categories-restart
+elif [[ $mode == --collections ]]; then
   phase collections-restart
 elif [[ $mode == --saved ]]; then
   phase saved-restart

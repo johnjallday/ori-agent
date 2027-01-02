@@ -84,9 +84,15 @@ func (b Boundary) open(loc Location) (*os.Root, error) {
 		_ = root.Close()
 		return nil, fs.ErrPermission
 	}
+	path := b.Home
 	for _, part := range strings.Split(rel, string(filepath.Separator)) {
 		if part == "." {
 			continue
+		}
+		path = filepath.Join(path, part)
+		if len(b.Excluded) > 0 && b.excluded(b.location(path)) {
+			_ = root.Close()
+			return nil, fs.ErrPermission
 		}
 		next, err := childRoot(root, part)
 		_ = root.Close()
@@ -205,6 +211,7 @@ type Finding struct {
 }
 
 type Look struct {
+	Stamps   map[string]int64     `json:",omitempty"`
 	Reviewed int                  `json:"reviewed"`
 	Proofs   map[string]linkProof `json:",omitempty"`
 	Roots    []Location           `json:"roots"`
@@ -221,10 +228,14 @@ func (l *Look) gap(path, reason string) {
 }
 
 type walk struct {
+	check   func() error
+	stopped error
 	Boundary
 	Look
-	remaining int
-	deadline  time.Time
+	shared     *sharedListings
+	depthLimit int
+	remaining  int
+	deadline   time.Time
 }
 
 func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
@@ -241,7 +252,7 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 			}
 		}
 	}
-	w := walk{Boundary: b, Look: Look{Roots: roots, Rows: []Finding{}}, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit)}
+	w := walk{Boundary: b, depthLimit: maxDepth, Look: Look{Roots: roots, Rows: []Finding{}}, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit)}
 	for _, r := range roots {
 		w.visit(ctx, r, 0)
 	}
@@ -254,8 +265,15 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 	return w.Look, nil
 }
 
+func (w *walk) active() bool {
+	if w.check != nil && w.stopped == nil {
+		w.stopped = w.check()
+	}
+	return w.stopped == nil
+}
+
 func (w *walk) visit(ctx context.Context, loc Location, depth int) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || !w.active() {
 		return
 	}
 	if w.remaining == 0 || len(w.Rows) >= maxLookFolders || time.Now().After(w.deadline) {
@@ -268,7 +286,21 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		return
 	}
 	defer func() { _ = dir.Close() }()
-	entries, more, err := listing(dir, w.remaining)
+	if w.shared != nil {
+		info, err := dir.Stat(".")
+		if err != nil {
+			w.gap(loc.Path, "Folder changed")
+			return
+		}
+		if w.Stamps == nil {
+			w.Stamps = map[string]int64{}
+		}
+		w.Stamps[loc.ID] = info.ModTime().UnixNano()
+	}
+	entries, more, err := w.shared.read(ctx, loc, dir, w.remaining, w.Stamps[loc.ID])
+	if ctx.Err() != nil || !w.active() {
+		return
+	}
 	if err != nil {
 		w.gap(loc.Path, "Couldn’t list folder")
 		return
@@ -281,8 +313,8 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 	rule, known := rules(w.Category)
 	evidence := evidence{rule: rule, general: !known, types: map[string]int{}}
 	var children []Location
-	for _, entry := range entries {
-		if ctx.Err() != nil {
+	for index, entry := range entries {
+		if ctx.Err() != nil || (index > 0 && index%64 == 0 && !w.active()) {
 			return
 		}
 		if time.Now().After(w.deadline) {
@@ -334,12 +366,14 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		}
 		child := w.location(path)
 		if w.excluded(child) {
-			w.gap(loc.Path, "Excluded folder")
+			if w.shared == nil {
+				w.gap(loc.Path, "Excluded folder")
+			}
 			continue
 		}
 		evidence.observe(&row, name, true)
 		row.Folders++
-		if depth >= maxDepth {
+		if depth >= w.depthLimit {
 			w.gap(path, "Depth limit")
 			continue
 		}
@@ -352,7 +386,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 	evidence.explain(&row)
 	w.Rows = append(w.Rows, row)
 	for _, child := range children {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || w.stopped != nil {
 			return
 		}
 		w.visit(ctx, child, depth+1)

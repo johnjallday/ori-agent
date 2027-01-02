@@ -15,14 +15,20 @@ import (
 // The Categories sheet needs only the names of categories with saved reviews.
 // The look endpoints recheck folder access before returning findings.
 type categoryReviewView struct {
+	Renewed map[string]string `json:"renewed,omitempty"`
 	homecategories.Review
-	SavedLooks []string `json:"saved_looks,omitempty"`
+	Confirmed  []string                    `json:"confirmed,omitempty"`
+	Tickets    []homecategories.TicketView `json:"tickets,omitempty"`
+	SavedLooks []string                    `json:"saved_looks,omitempty"`
 }
 
-func localCategoryReview(review homecategories.Review, looks map[string]homecategories.SavedLook) categoryReviewView {
-	view := categoryReviewView{Review: review}
+func localCategoryReview(review homecategories.Review, d homecategories.Document, binding string) categoryReviewView {
+	view := categoryReviewView{Review: review, Tickets: d.Pending(binding)}
 	for _, name := range review.Categories {
-		if _, ok := looks[name]; ok {
+		if d.Confirmed(name) {
+			view.Confirmed = append(view.Confirmed, name)
+		}
+		if _, ok := d.Looks[name]; ok {
 			view.SavedLooks = append(view.SavedLooks, name)
 		}
 	}
@@ -105,13 +111,22 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			items := make([]entry, 0, len(d.Review.Categories))
 			for _, name := range d.Review.Categories {
-				// Use the same saved evidence as the Findings sheet without
-				// scanning, contacting a model or opening a directory in Places.
+				// Away results can arrive without an open sheet. Verify them
+				// before showing a count, without a new listing or model call.
+				if d.Looks[name].Snapshot.Stamps != nil {
+					b, err := s.Handlers.Session.CategoryLookBoundary(scope)
+					if err != nil {
+						delete(d.Looks, name)
+					} else {
+						b.Category = name
+						d.Recheck(ctx, b)
+					}
+				}
 				items = append(items, entry{Name: name, Count: counts[name], Findings: len(d.VisibleLook(name).Matches())})
 			}
 			orihttp.Success(w, map[string]any{"categories": items})
 		} else {
-			orihttp.Success(w, localCategoryReview(d.Review, d.Looks))
+			orihttp.Success(w, localCategoryReview(d.Review, d, ticketBinding(binding)))
 		}
 		return
 	}
@@ -120,6 +135,31 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch req.Action {
+	case "away-queue", "away-withdraw":
+		ticket := req.Look
+		key := ticketBinding(binding)
+		if req.Action == "away-withdraw" {
+			err = d.Withdraw(key, ticket.Category, ticket.Ticket)
+		} else {
+			boundary, e := s.Handlers.Session.CategoryLookBoundary(scope)
+			if e != nil || s.away == nil {
+				orihttp.ServiceUnavailable(w, "Away Mode is unavailable.")
+				return
+			}
+			target := lookTarget{binding, d.Review.Revision, ticket.Category}
+			boundary.Category = ticket.Category
+			roots, excluded, ok := s.lookChoices.selection(target, ticket)
+			if !ok || ticket.Depth == nil || ticket.CheckGit || ticket.Explore != "" || ticket.Ticket != "" {
+				orihttp.Conflict(w, "Choose folders and a depth again.")
+				return
+			}
+			boundary.Excluded = excluded
+			err = d.Queue(boundary, key, roots, *ticket.Depth)
+		}
+		if err != nil {
+			orihttp.Conflict(w, "This choice changed or expired. Reopen Categories to check your tickets.")
+			return
+		}
 	case "look-guide":
 		s.categoryGuide(w, r, store, scope, lookTarget{binding, d.Review.Revision, req.Look.Category}, req.Review, req.Look)
 		return
@@ -184,6 +224,11 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		orihttp.InternalError(w, "Couldn’t save your changes. Try again.")
 	default:
-		orihttp.Success(w, localCategoryReview(review, d.Looks))
+		view := localCategoryReview(review, d, ticketBinding(binding))
+		if (req.Action == "away-queue" || req.Action == "away-withdraw") && req.Look.KeepCategory != "" && req.Look.KeepCategory != req.Look.Category {
+			target := lookTarget{binding, req.Revision, req.Look.KeepCategory}
+			view.Renewed = s.lookChoices.renew(target, review.Revision, req.Look.KeepKeys)
+		}
+		orihttp.Success(w, view)
 	}
 }

@@ -68,7 +68,7 @@ function folderCheck(f, checked, change) {
   return label;
 }
 
-export function openCategories(hq, { vaultReady = false, otherSteps, place } = {}) {
+export function openCategories(hq, { vaultReady = false, otherSteps, place, ticket } = {}) {
   if (document.querySelector('dialog[open]')) return;
   const { dialog, body, actions, heading, error, run } = sheet(
     'Choose where to look',
@@ -1097,6 +1097,17 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place } = {
     selected.clear();
     for (const key of result.roots) selected.add(key);
     const { categories, folders, warnings = [] } = result;
+    if (ticket) {
+      const { category, revision } = ticket;
+      ticket = null;
+      if (saved.revision === revision && saved.saved_looks?.includes(category)) {
+        firstLook(lookOptions(), category);
+        return;
+      }
+      review(result);
+      error.textContent = 'These findings changed. Check the latest categories.';
+      return;
+    }
     if (createOnOpen) {
       createOnOpen = false;
       change('create', '', [], finish);

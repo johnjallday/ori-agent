@@ -1,3 +1,4 @@
+import { awayInvitation, awayLimits, ticketDetails } from './category-away.js';
 import { relatedWorkspaces } from './category-places.js';
 import { prepareVisit } from './base-place.js';
 import { button, node, icon } from './personal-vault.js';
@@ -90,6 +91,15 @@ function portraitFor(hq) {
 
 // Only the person can pick which category to open. Rendering the invitation
 // and choosing among categories never start a scan or a model turn.
+function planAway(options, current, cancel) {
+  return awayInvitation(
+    options,
+    (name, back, queue) => firstLook({ ...options, back }, name, queue),
+    current,
+    cancel
+  );
+}
+
 export function lookInvitation(options, names, cancel) {
   const { saved, hq, screen, body, actions } = options;
   const name = names.length === 1 ? names[0] : '';
@@ -127,13 +137,15 @@ export function lookInvitation(options, names, cancel) {
   });
   open.append(icon('arrow'));
   invitation.append(portraitFor(hq), message, open);
-  return invitation;
+  const group = node('div');
+  group.append(invitation, planAway(options, undefined, cancel));
+  return group;
 }
 
 // One instance per visit. A previous selection can be reviewed again, but
 // only Start or Refresh launches a new look. Git consent is never reused.
-export function firstLook(
-  {
+export function firstLook(settings, initial, queue) {
+  const {
     hq,
     ideaButton,
     dialog,
@@ -150,13 +162,11 @@ export function firstLook(
     folderCheck,
     folderInfo,
     pick
-  },
-  initial
-) {
+  } = settings;
   let category = initial;
   let options = new Map();
-  const selected = new Map();
-  const excluded = new Map();
+  let selected = new Map();
+  let excluded = new Map();
   const under = (path, parent) => path.startsWith(parent + (parent.startsWith('/') ? '/' : '\\'));
   const covered = path => [...selected.keys()].some(root => under(path, root));
   const included = path =>
@@ -183,10 +193,16 @@ export function firstLook(
       excluded.set(row.path, row.id);
     }
   }
+  const exclusions = () =>
+    [...excluded].filter(
+      ([path]) =>
+        covered(path) &&
+        ![...excluded.keys()].some(parent => covered(parent) && under(path, parent))
+    );
   function picks() {
     return {
       picks: [...selected.values()],
-      exclude: [...excluded].filter(([path]) => covered(path)).map(([, key]) => key)
+      exclude: exclusions().map(([, key]) => key)
     };
   }
   let pending, guide;
@@ -195,14 +211,15 @@ export function firstLook(
   function accept(data) {
     if (!data.look_revision) return;
     saved.revision = data.look_revision;
+    saved.tickets = data.tickets || [];
     guide = data.guide;
     hasSnapshot = !!data.look;
     const reviews = new Set(saved.saved_looks);
     if (hasSnapshot) reviews.add(category);
     else reviews.delete(category);
     saved.saved_looks = [...reviews];
-    selected.clear();
-    excluded.clear();
+    selected = new Map();
+    excluded = new Map();
     options = new Map(data.choices.map(row => [row.path, row]));
     for (const row of data.picked || []) {
       selected.set(row.path, row.id);
@@ -379,6 +396,7 @@ export function firstLook(
     void load('look-open', {}, data => (data.look ? show(data) : choose()), leave);
   }
   function choose() {
+    if (queue) return browseAt([]);
     screen('Explore ' + category);
     focus();
     const intro = node('div', '', 'hc-speaker');
@@ -463,12 +481,112 @@ export function firstLook(
     else body.append(assistantNotice(false));
     const backToCategories = button('Back to categories', leave);
     backToCategories.className = 'hc-link';
-    body.append(backToCategories);
+    body.append(backToCategories, foregroundPlan());
     actions.append(
       hasSnapshot ? button('Cancel', () => open(category)) : button('Skip for now', finish),
       local
     );
     if (guide) actions.append(assisted);
+  }
+  function foregroundPlan() {
+    const before = saved.revision;
+    // The user can still edit these choices before opening the planner.
+    // accept() allocates fresh maps when we reload the Assistant preview.
+    const rows = options;
+    const roots = selected;
+    const skips = excluded;
+    const keys = () => [
+      ...new Set([...roots.values(), ...skips.values(), ...[...rows.values()].map(row => row.id)])
+    ];
+    let expired = false;
+    const foreground = {
+      fields: () => ({ keep_category: category, keep_keys: expired ? [] : keys() }),
+      renew(fresh) {
+        if (keys().some(key => !fresh[key])) {
+          expired = true;
+          return;
+        }
+        for (const choices of [roots, skips]) {
+          for (const [path, key] of choices) choices.set(path, fresh[key]);
+        }
+        for (const [path, row] of rows) rows.set(path, { ...row, id: fresh[row.id] });
+      }
+    };
+    function resume() {
+      const revision = saved.revision;
+      if (before === revision) return choose();
+      // Refresh the separate Assistant preview, keeping the exact picks
+      // only when every key (including exclusions) survived the edit.
+      return load(
+        'look-open',
+        {},
+        data => {
+          selected.clear();
+          excluded.clear();
+          if (!expired && data.look_revision === revision) {
+            options = rows;
+            selected = roots;
+            excluded = skips;
+          }
+          choose();
+          if (expired || data.look_revision !== revision)
+            error.textContent = 'Your folder choices changed or expired. Choose them again.';
+        },
+        leave
+      );
+    }
+    return planAway({ ...settings, foreground }, category, resume);
+  }
+  let depth = 3;
+  function reviewTicket() {
+    screen(
+      'Review ' + category + ' for Away Mode',
+      'Queueing does not start a scan. Confirm this one-time look in Away Mode when you head out.'
+    );
+    const fields = picks();
+    const label = node('label', 'Include subfolders');
+    const menu = pick(
+      ['Top level only', '1 level deep', '2 levels deep', '3 levels deep'],
+      'Depth for ' + category
+    );
+    menu.selectedIndex = depth;
+    menu.onchange = () => {
+      depth = menu.selectedIndex;
+      reviewTicket();
+      body.querySelector('select').focus();
+    };
+    label.append(menu);
+    body.append(
+      ticketDetails({
+        category,
+        roots: [...selected.keys()],
+        excluded: exclusions().map(([path]) => path),
+        depth
+      }),
+      label,
+      node('small', awayLimits)
+    );
+    if (saved.saved_looks?.includes(category))
+      body.append(
+        node(
+          'small',
+          'A completed ticket replaces your saved findings for ' +
+            category +
+            '. Your corrections stay in place.'
+        )
+      );
+    actions.append(
+      button('Change folders', choose),
+      button('Cancel', leave),
+      button(
+        'Queue ticket',
+        () => {
+          dialog.removeEventListener('close', stop);
+          queue({ category, ...fields, depth });
+        },
+        true
+      )
+    );
   }
   function browseAt(trail) {
     const parent = trail.at(-1);
@@ -481,8 +599,9 @@ export function firstLook(
           'Checking a folder includes its subfolders. Open it and uncheck any you want to exclude.'
         );
         body.append(node('small', parent?.path || 'Home', 'hc-full-path'));
-        const confirm = button('Review selection', choose, true);
+        const confirm = button('Review selection', queue ? reviewTicket : choose, true);
         const update = () => {
+          if (queue) confirm.disabled = !selected.size || selected.size > 12;
           confirm.textContent = 'Review selection (' + selected.size + ')';
           for (const input of body.querySelectorAll('.hc-folder-choice input'))
             input.checked = included(input.getAttribute('aria-label'));
@@ -506,12 +625,12 @@ export function firstLook(
         update();
         actions.append(
           button(parent ? 'Up one level' : 'Back', () =>
-            parent ? browseAt(trail.slice(0, -1)) : choose()
+            parent ? browseAt(trail.slice(0, -1)) : queue ? leave() : choose()
           ),
           confirm
         );
       },
-      choose
+      queue ? leave : choose
     );
   }
   const total = (n, kind) => n + ' ' + kind + (n === 1 ? '' : 's');
@@ -539,6 +658,7 @@ export function firstLook(
         gaps.append(node('small', 'Showing the first ' + look.gaps.length + ' omissions.'));
       body.append(gaps);
     }
+    body.append(planAway(settings, category, () => open(category)));
     const tools = node('div', '', 'hc-bar hc-overview');
     const forget = button('Forget findings', () => {
       screen(
@@ -666,5 +786,6 @@ export function firstLook(
       button('Done', finish, true)
     );
   }
-  open(initial);
+  if (queue) choose();
+  else open(initial);
 }

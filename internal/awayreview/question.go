@@ -181,13 +181,17 @@ func (q *question) match(f filesearch.AwayFile, passages []fileparser.Passage, p
 	return e
 }
 
+func (run session) requiresClaim() bool {
+	return run.Criteria != nil || run.chosen() || run.Categories != nil
+}
+
 // In another process Stop cannot cancel this worker's context. Question and
 // one-time scans require the exact session before reads and at checkpoint.
 func (run session) checkSession(ctx context.Context, db queryRower, owner string) error {
 	if run.chosen() && (!isScan(run.ID) || run.Selected[0].Proof != run.ID) {
 		return ErrChanged
 	}
-	if run.Criteria == nil && !run.chosen() {
+	if !run.requiresClaim() {
 		return nil
 	}
 	var active bool
@@ -205,7 +209,7 @@ func (s *Service) checkpoint(ctx context.Context, owner string, run session, sel
 	id := run.ID
 	const update = `UPDATE away_files SET priority=?,result=? WHERE owner=? AND scope=? AND run=? AND path=? AND contents=?`
 	args := []any{status, data, owner, sel.Proof, id, path, sel.Contents}
-	if run.Criteria == nil && !run.chosen() {
+	if !run.requiresClaim() {
 		_, err := s.db.ExecContext(ctx, update, args...)
 		return err
 	}
