@@ -2,6 +2,7 @@ import { awayInvitation, awayLimits, ticketDetails } from './category-away.js';
 import { relatedWorkspaces } from './category-places.js';
 import { prepareVisit } from './base-place.js';
 import { button, node, icon } from './personal-vault.js';
+import { goalOutcome } from './goal-ideas.js';
 import { guideLook } from './category-look-guide.js';
 
 const categoryKey = name => name.toLowerCase().trim().replace(/\s+/g, ' ');
@@ -311,7 +312,7 @@ export function firstLook(settings, initial, queue) {
           return;
         }
         screen('Findings for ' + category, 'Checking related workspaces…');
-        actions.append(button('Back to categories', leave));
+        actions.append(button(goal ? 'Other goals' : 'Back to categories', leave));
         tree = [];
         try {
           const response = await fetch('/api/workspaces?tree=true', {
@@ -343,7 +344,7 @@ export function firstLook(settings, initial, queue) {
           error.textContent = e.message;
           actions.append(
             button('Reopen Categories', () => refresh()),
-            button('Start without folders', plan)
+            button('Start without folders', () => plan())
           );
         } else {
           stop();
@@ -371,7 +372,9 @@ export function firstLook(settings, initial, queue) {
     message.append(
       'Explore sends ',
       node('strong', guide.model),
-      ' this category and details for ' +
+      (goal
+        ? ' this category, the goal “' + goal.title + '” and details for '
+        : ' this category and details for ') +
         scope +
         '. This includes names (even unrelated ones), structure, counts, file types, project markers and verified links.'
     );
@@ -388,6 +391,7 @@ export function firstLook(settings, initial, queue) {
     guideLook({
       look,
       category,
+      goal: goal?.title,
       portrait: () => portraitFor(hq),
       screen,
       body,
@@ -542,7 +546,7 @@ export function firstLook(settings, initial, queue) {
       )
     );
     if (goal) {
-      body.append(button('Start without folders', plan));
+      body.append(button('Start without folders', () => plan()));
       if (hasSnapshot) body.append(button('View saved findings', () => open(category)));
       actions.append(button('Other goals', leave), confirm);
       return;
@@ -732,6 +736,7 @@ export function firstLook(settings, initial, queue) {
             : 'No findings left to show.'
     );
     focus();
+    if (goal) body.prepend(node('strong', goal.title, 'hc-goal-title'));
     if (look.omitted) {
       const gaps = node('details', '', 'hc-warning hc-report');
       gaps.append(node('summary', 'What was skipped · ' + look.omitted));
@@ -740,7 +745,8 @@ export function firstLook(settings, initial, queue) {
         gaps.append(node('small', 'Showing the first ' + look.gaps.length + ' omissions.'));
       body.append(gaps);
     }
-    body.append(planAway(settings, category, () => open(category)));
+    if (!goal) body.append(planAway(settings, category, () => open(category)));
+    const secondary = goal ? node('div') : body;
     const tools = node('div', '', 'hc-bar hc-overview');
     const forget = button('Forget findings', () => {
       screen(
@@ -756,12 +762,12 @@ export function firstLook(settings, initial, queue) {
     });
     forget.className = 'hc-link';
     if (look.rows.length && guide?.rows?.length) {
-      body.append(assistantNotice(true));
+      secondary.append(assistantNotice(true));
       const assisted = button('Explore with my Assistant', () => explore({ look }));
       assisted.setAttribute('aria-describedby', 'hc-assistant-sharing');
       tools.append(assisted);
     } else if (look.rows.length) {
-      body.append(
+      secondary.append(
         guide
           ? node('small', 'These findings can only be reviewed locally.', 'hc-guide-note')
           : assistantNotice(true)
@@ -770,7 +776,7 @@ export function firstLook(settings, initial, queue) {
     const ideas = ideaButton(category);
     if (ideas) tools.append(ideas);
     tools.append(node('small', 'Refresh only when you choose.'), forget);
-    body.append(tools);
+    secondary.append(tools);
     function visit(row, workspace) {
       void load(
         'look-open',
@@ -848,6 +854,7 @@ export function firstLook(settings, initial, queue) {
       );
       for (const row of matches) render(row, body);
     }
+    if (goal) body.append(goalOutcome(settings, category, matches, () => open(category)));
     if (uncertain.length) {
       body.append(
         node('h3', 'Links to review'),
@@ -857,11 +864,12 @@ export function firstLook(settings, initial, queue) {
     }
     if (other.length) {
       const rest = node('details', '', 'hc-results');
-      rest.open = !matches.size && !uncertain.length;
+      rest.open = !goal && !matches.size && !uncertain.length;
       rest.append(node('summary', 'Other folders · ' + other.length));
       for (const row of other) render(row, rest);
       body.append(rest);
     }
+    if (goal) body.append(secondary);
     actions.append(
       button(goal ? 'Other goals' : 'Back to categories', leave),
       button(goal ? 'Change folders' : 'Review & refresh', choose),

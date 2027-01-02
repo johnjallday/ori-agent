@@ -2207,3 +2207,30 @@
     padding-inline: 0.5rem;
   }
 }
+.hc-goal-title {
+  display: block;
+  color: var(--pv-accent);
+  margin-bottom: 0.35rem;
+}
+.home-categories section.hc-goal-outcome,
+.hc-goal-preview {
+  border: 1px solid var(--pv-rule);
+  background: var(--pv-mild);
+  border-radius: 14px;
+  margin: 0.8rem 0;
+  padding: 1rem;
+}
+.home-categories .hc-goal-outcome h3 {
+  font-size: 1.15rem;
+}
+.home-categories .hc-goal-actions {
+  margin-top: 0.65rem;
+  gap: 0.5rem;
+}
+.hc-goal-preview button {
+  margin: 0.3rem 0.4rem 0 0;
+}
+.home-categories .hc-goal-outcome button.hc-choose-category {
+  display: block;
+  overflow-wrap: anywhere;
+}

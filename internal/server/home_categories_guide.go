@@ -19,8 +19,8 @@ var categoryGuideSkill string
 
 type guideTarget struct {
 	lookTarget
-	model, pin string
-	answer     bool
+	model, pin, goal string
+	answer           bool
 }
 
 type guideReceipt struct {
@@ -63,18 +63,18 @@ func (c *lookGuides) take(target guideTarget, key string) (homecategories.Guide,
 // The picker discloses the destination without contacting it. For an assisted
 // scan only, consume that disclosure against the pre-scan revision and the
 // current provider configuration. A mismatch leaves the new scan local.
-func (s *Server) offerGuide(ctx context.Context, before, current lookTarget, look *homecategories.Look, explore string) map[string]any {
+func (s *Server) offerGuide(ctx context.Context, before, current lookTarget, look *homecategories.Look, explore, goal string) map[string]any {
 	reader, ok := s.Handlers.Session.CategoryReader(ctx, current.binding.UserID)
 	if !ok {
 		return nil
 	}
-	target := guideTarget{lookTarget: before, model: reader.Model, pin: reader.Pin}
+	target := guideTarget{lookTarget: before, goal: goal, model: reader.Model, pin: reader.Pin}
 	var approved bool
 	if explore != "" {
 		_, approved = s.lookGuides.take(target, explore)
 	}
 	target.lookTarget = current
-	out := map[string]any{"model": reader.Model, "review": s.lookGuides.issue(target, homecategories.Guide{})}
+	out := map[string]any{"model": reader.Model, "review": s.lookGuides.issue(target, homecategories.Guide{Goal: homecategories.ReviewGoal(current.category, goal)})}
 	if look != nil {
 		out["rows"] = look.GuideChoices(current.category)
 		out["approved"] = approved
@@ -119,7 +119,7 @@ func (s *Server) categoryGuide(w http.ResponseWriter, r *http.Request, store hom
 		orihttp.ServiceUnavailable(w, "Your Assistant needs a compatible model in Settings. You can still review the local findings.")
 		return
 	}
-	target := guideTarget{lookTarget: t, model: reader.Model, pin: reader.Pin, answer: req.Answer != ""}
+	target := guideTarget{lookTarget: t, goal: req.Goal, model: reader.Model, pin: reader.Pin, answer: req.Answer != ""}
 	guide, ok := s.lookGuides.take(target, key)
 	if !ok {
 		orihttp.Conflict(w, changed)

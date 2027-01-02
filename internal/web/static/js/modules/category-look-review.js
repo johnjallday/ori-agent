@@ -147,6 +147,7 @@ export function questionContext(matches, shared, nameOf) {
 // values are local selections. Model text is never markup, a URL or a command.
 export function showGuideReview({
   category,
+  goal,
   step,
   look,
   shared,
@@ -179,7 +180,7 @@ export function showGuideReview({
   }
 
   function results() {
-    screen(category, '', 'Your Assistant’s review');
+    screen(goal || category, '', 'Your Assistant’s review');
     const found = section('What I found');
     found.firstChild.append(
       node('small', shared + (shared === 1 ? ' folder shared' : ' folders shared'))

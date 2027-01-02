@@ -135,6 +135,10 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		orihttp.BadRequest(w, "Choose a saved category.")
 		return
 	}
+	if req.Goal != "" && (!d.Confirmed(req.Category) || homecategories.ReviewGoal(req.Category, req.Goal) == "" || req.CheckGit || req.Explore != "") {
+		orihttp.BadRequest(w, "Choose a goal and review the local findings first.")
+		return
+	}
 	boundary, err := s.Handlers.Session.CategoryLookBoundary(scope)
 	if err != nil {
 		orihttp.ServiceUnavailable(w, "Your Home folders aren’t available. Try again.")
@@ -196,6 +200,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 				expired()
 				return
 			}
+			boundary.StampListings = true
 			approved = roots
 		}
 		boundary.CheckGit = req.CheckGit
@@ -247,7 +252,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 		result["look_revision"] = target.revision
 		result["tickets"] = d.Pending(ticketBinding(binding))
 		look := d.VisibleLook(req.Category)
-		result["guide"] = s.offerGuide(ctx, before, target, look, explore)
+		result["guide"] = s.offerGuide(ctx, before, target, look, explore, req.Goal)
 		if look != nil {
 			result["look"] = look
 			result["matches"] = look.Matches()

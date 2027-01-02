@@ -1,5 +1,3 @@
-import { starterCopy } from './idea-starters.js';
-
 const studio = [
   {
     key: 'track',
@@ -49,38 +47,18 @@ const studio = [
   }
 ];
 
-const glyphs = { manage: 'collection', improve: 'sliders', create: 'pencil-square' };
-export const production = name => /^music\s+production$/i.test(name.trim());
+const find = {
+  key: 'find',
+  title: 'Find related folders',
+  detail: 'Check for clues and make a shortlist.',
+  files: true,
+  glyph: 'folder',
+  steps: [
+    'Name one thing you would like to find again.',
+    'List two places where you would look for it.',
+    'Write a short note about which place to try first and why.'
+  ]
+};
 
-export function goalsFor(category) {
-  const goals = production(category)
-    ? [...studio]
-    : Object.keys(glyphs).map(kind => {
-        const { title, prompt, tip } = starterCopy({ category, kind, confirmed: true });
-        return { key: kind, glyph: glyphs[kind], title, detail: prompt, steps: [tip] };
-      });
-  if (!production(category))
-    goals.unshift({
-      key: 'find',
-      title: 'Find related folders',
-      detail: 'Check for clues and make a shortlist.',
-      files: true,
-      glyph: 'folder',
-      steps: [
-        'Name one thing you would like to find again.',
-        'List two places where you would look for it.',
-        'Write a short note about which place to try first and why.'
-      ]
-    });
-  return [
-    ...goals,
-    {
-      key: 'surprise',
-      files: true,
-      title: 'Surprise me',
-      glyph: 'stars',
-      detail: 'Get an idea based on the folders you choose.',
-      steps: goals.at(-1).steps
-    }
-  ];
-}
+export const production = name => /^music\s+production$/i.test(name.trim());
+export const filePlans = name => (production(name) ? studio : [find]);

@@ -492,6 +492,8 @@ export function assistantIdeas({
   document.addEventListener('personal-assistant:conversation', hide);
   window.OriAssistantIdeas = {
     home,
+    canReview: id => home(id) && idle() && canReview() && !input.value,
+    clearStarters,
     open,
     refresh,
     request(text) {

@@ -27,6 +27,7 @@ func (l Look) GuideChoices(category string) []int {
 // Guide keeps the same numbering across a review and its optional answer.
 // Only the host can derive this selection, from the rechecked local findings.
 type Guide struct {
+	Goal      string
 	selection []int
 	question  []int
 	comparing bool
@@ -150,12 +151,13 @@ func (g *Guide) Payload(category string, l Look, answer string) (string, error) 
 	}
 	input := struct {
 		Category string        `json:"category"`
+		Goal     string        `json:"goal,omitempty"`
 		Folders  []guideFolder `json:"folders"`
 		Ask      bool          `json:"canAsk"`
 		Question []int         `json:"askedAbout,omitempty"`
 		Answer   string        `json:"answer,omitempty"`
 		Focus    *GuideFocus   `json:"focus,omitempty"`
-	}{Category: category, Ask: len(g.question) == 0, Question: g.question, Answer: g.answer}
+	}{Category: category, Goal: g.Goal, Ask: len(g.question) == 0, Question: g.question, Answer: g.answer}
 	if input.Ask {
 		g.focus = focusFor(category)
 	}

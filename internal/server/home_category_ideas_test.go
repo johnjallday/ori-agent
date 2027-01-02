@@ -262,3 +262,59 @@ func TestCategoryIdeasOneProjectAndOneDismissalAcrossLooks(t *testing.T) {
 		t.Fatal("second label revived a dismissal", got)
 	}
 }
+
+func TestCategoryGoalPlansUseExistingIdeasAndRespectDismissal(t *testing.T) {
+	f := newDraftServerFixtureWithHome(t, t.TempDir())
+	localMemoryPost(t, f, "/api/onboarding/skip", map[string]any{}, 200)
+	b, _, err := f.builder.personalAssistantService.ActiveLocalIdentity(t.Context(), "local")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const production = "Music Production"
+	add := localMemoryPost(t, f, ideasPath, map[string]any{"hq": f.hqID, "action": "add-categories", "labels": []string{"Music", production}}, 200)
+	pick := map[string]any{"assistant_id": b.AssistantID, "plan_category": "Music"}
+	query := map[string]any{"action": "ideas", "hq": f.hqID, "revision": add["revision"], "idea": pick}
+	call := func(code int) map[string]any { t.Helper(); return localMemoryPost(t, f, ideasPath, query, code) }
+	for _, raw := range call(200)["ideas"].([]any) {
+		i := raw.(map[string]any)
+		if i["music"] != nil || i["goal"] == "session" {
+			t.Fatal(i)
+		}
+	}
+	pick["plan_category"] = production
+	shelf := call(200)
+	for _, raw := range shelf["ideas"].([]any) {
+		i := raw.(map[string]any)
+		if i["goal"] == "session" {
+			pick["id"] = i["id"]
+		}
+	}
+	if pick["id"] == nil {
+		t.Fatal(shelf)
+	}
+	pick["choices"], pick["decision"] = shelf["choices"], "save"
+	call(200)
+	call(409)
+	id := pick["id"]
+	pick = map[string]any{"assistant_id": b.AssistantID}
+	query["idea"] = pick
+	reopened := call(200)
+	found := false
+	for _, raw := range reopened["ideas"].([]any) {
+		i := raw.(map[string]any)
+		if i["id"] == id && i["saved"] == true && i["goal"] == "session" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal(reopened)
+	}
+	pick["choices"], pick["id"], pick["decision"] = reopened["choices"], id, "dismiss"
+	call(200)
+	query["idea"] = map[string]any{"assistant_id": b.AssistantID, "plan_category": production}
+	for _, raw := range call(200)["ideas"].([]any) {
+		if raw.(map[string]any)["id"] == id {
+			t.Fatal("dismissed goal returned")
+		}
+	}
+}

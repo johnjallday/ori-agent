@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { goalsFor } from './goal-plans.js';
+import { goalsFor } from './category-goals.js';
 
 test('only production offers recording outcomes and two need no folder', () => {
   const goals = goalsFor(' MUSIC  production ');
@@ -12,7 +12,7 @@ test('only production offers recording outcomes and two need no folder', () => {
     goals.filter(g => !g.files).map(g => g.key),
     ['session', 'release']
   );
-  assert.ok(goals.every(g => g.steps.length === 3));
+  assert.ok(goals.every(g => g.files || g.steps.length === 3));
   const music = goalsFor('Music');
   assert.ok(music.some(g => g.title === 'Make a mixtape'));
   assert.ok(!music.some(g => g.key === 'track'));
@@ -25,5 +25,5 @@ test('custom interests get Ideas exercises, a local search and Surprise me', () 
     goals.filter(g => g.files).map(g => g.key),
     ['find', 'surprise']
   );
-  assert.ok(goals.every(g => g.steps.every(Boolean)));
+  assert.ok(goals.every(g => g.files || g.steps.every(Boolean)));
 });

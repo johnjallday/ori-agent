@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGoalHintsRespectCorrectionsExclusionsAndIdentity(t *testing.T) {
@@ -75,5 +76,32 @@ func TestGoalSelectionChecksExclusionsBeforeProjectEvidence(t *testing.T) {
 	}
 	if b.CurrentSelection(roots) {
 		t.Fatal("moved exclusion accepted")
+	}
+}
+
+func TestGoalRecordingNeedsCurrentProjectEvidence(t *testing.T) {
+	b := Boundary{Home: t.TempDir(), Scope: "owner", Category: "Music Production", StampListings: true}
+	file := writeClue(t, b.Home, "Session/take.rpp", "")
+	writeClue(t, b.Home, "Session/demo.wav", "")
+	root := b.location(filepath.Dir(file))
+	look, err := b.Inspect(t.Context(), []Location{root})
+	if err != nil || len(look.Rows) != 1 || !look.Rows[0].Recording {
+		t.Fatal(err, look)
+	}
+	var d Document
+	d.RememberLook(b, look)
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(root.Path, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !d.Recheck(t.Context(), b) || len(d.VisibleLook(b.Category).Matches()) != 0 {
+		t.Fatal("stale recording")
+	}
+	look, err = b.Inspect(t.Context(), []Location{b.location(root.Path)})
+	if err != nil || len(look.Rows) != 1 || look.Rows[0].Recording || len(look.Matches()) != 1 {
+		t.Fatal("ordinary audio treated as recording project", look, err)
 	}
 }

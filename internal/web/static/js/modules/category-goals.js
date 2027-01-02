@@ -1,6 +1,29 @@
-import { goalsFor, production } from './goal-plans.js';
+import { starterCopy } from './idea-starters.js';
+import { goalIdea } from './goal-ideas.js';
+import { filePlans, production } from './goal-plans.js';
 import { firstLook, portraitFor } from './category-first-look.js';
 import { button, icon, node } from './personal-vault.js';
+
+export function goalsFor(category) {
+  const goals = [...filePlans(category)];
+  if (!production(category)) {
+    const glyphs = { manage: 'collection', improve: 'sliders', create: 'pencil-square' };
+    for (const [kind, glyph] of Object.entries(glyphs)) {
+      const { title, prompt, tip } = starterCopy({ category, kind, confirmed: true });
+      goals.push({ key: kind, glyph, title, detail: prompt, steps: [tip] });
+    }
+  }
+  return [
+    ...goals,
+    {
+      key: 'surprise',
+      files: true,
+      title: 'Surprise me',
+      glyph: 'stars',
+      detail: 'Get an idea based on the folders you choose.'
+    }
+  ];
+}
 
 function symbol(name) {
   if (/music|recording/i.test(name)) return 'music-note-beamed';
@@ -62,7 +85,22 @@ export function chooseGoal(settings, name, other) {
       list.append(
         option(goal.title, goal.detail, goal.glyph, () => {
           if (!goal.files) return plan(goal);
-          firstLook({ ...settings, back: menu, goal, plan: () => plan(goal) }, name);
+          firstLook(
+            {
+              ...settings,
+              back: menu,
+              goal,
+              plan: (folder, returnTo) =>
+                plan(
+                  goal.key === 'surprise'
+                    ? goals.find(g => g.key === (production(name) ? 'session' : 'create'))
+                    : goal,
+                  folder,
+                  returnTo
+                )
+            },
+            name
+          );
         })
       );
     }
@@ -105,7 +143,7 @@ export function chooseGoal(settings, name, other) {
     actions.append(button('Other goals', menu), start);
     field.focus();
   }
-  function plan(goal) {
+  function plan(goal, folder, returnTo) {
     const personal = goal.key === 'custom';
     screen(goal.title, '', section);
     const steps = node('ol', '', 'hc-plan');
@@ -113,11 +151,17 @@ export function chooseGoal(settings, name, other) {
     body.append(
       intro(
         hq,
-        personal ? draft.trim() : 'Here’s a starting plan you can try today. No folders needed.'
+        personal
+          ? draft.trim()
+          : folder
+            ? 'Start with ' + folder + '. Here’s a plan you can try today.'
+            : 'Here’s a starting plan you can try today. No folders needed.'
       ),
       steps
     );
     if (personal) body.append(button('Edit goal', custom));
+    else body.append(goalIdea(settings, name, goal.key));
+    if (returnTo) body.append(button('Back to findings', returnTo));
     actions.append(button('Other goals', menu), button('Done', finish, true));
   }
   menu();

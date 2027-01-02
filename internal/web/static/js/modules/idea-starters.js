@@ -1,3 +1,4 @@
+import { filePlans } from './goal-plans.js';
 import { musicCopy, previewMusic } from './idea-music.js';
 import { projectCopy, projectQuestion, projectActions } from './idea-project.js';
 import { categoryRequest, invalidateIdeas } from './category-places.js';
@@ -77,6 +78,7 @@ const topics = {
 };
 const titles = { manage: 'Manage', improve: 'Improve', create: 'Create' };
 const art = {
+  plan: 'calendar-check',
   project: 'folder2-open',
   music: 'music-note-beamed',
   manage: 'collection',
@@ -85,6 +87,15 @@ const art = {
 };
 
 export function starterCopy(idea) {
+  if (idea.goal) {
+    const plan = filePlans(idea.category).find(row => row.key === idea.goal);
+    return {
+      title: plan.title,
+      prompt: plan.detail,
+      tip: plan.steps.join(' '),
+      why: 'A starting plan for ' + idea.category + '.'
+    };
+  }
   if (idea.music) return musicCopy(idea);
   if (idea.project) return projectCopy(idea.project);
   const name = idea.category;
@@ -286,7 +297,10 @@ export function starterBrowser({
     const text = node('span');
     const preview = idea.music ? 'Track your songs, sessions and mixes in one place.' : prompt;
     text.append(
-      node('small', titles[idea.kind] || (idea.music ? 'Preview Base' : 'Project')),
+      node(
+        'small',
+        titles[idea.kind] || (idea.goal ? 'Plan' : idea.music ? 'Preview Base' : 'Project')
+      ),
       node('strong', title),
       node('small', idea.project ? idea.project.path : sharedReason === why ? preview : why)
     );

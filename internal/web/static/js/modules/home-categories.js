@@ -763,6 +763,7 @@ export function openCategories(hq, { vaultReady = false, otherSteps, place, tick
   function lookOptions() {
     return {
       hq,
+      assistantID,
       ideaButton,
       refresh,
       dialog,

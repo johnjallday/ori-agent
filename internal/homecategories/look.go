@@ -30,12 +30,13 @@ type Location struct {
 }
 
 type Boundary struct {
-	Home      string
-	Scope     string
-	Category  string
-	CheckGit  bool
-	Protected []string
-	Excluded  []Location
+	StampListings bool
+	Home          string
+	Scope         string
+	Category      string
+	CheckGit      bool
+	Protected     []string
+	Excluded      []Location
 }
 
 func (b Boundary) location(path string) Location {
@@ -202,9 +203,10 @@ func (b Boundary) Browse(ctx context.Context, loc Location) ([]Location, bool, e
 }
 
 type Finding struct {
-	Reasons []string `json:"reasons,omitempty"`
-	Git     string   `json:"git,omitempty"`
-	Main    string   `json:"main,omitempty"`
+	Recording bool     `json:"recording,omitempty"`
+	Reasons   []string `json:"reasons,omitempty"`
+	Git       string   `json:"git,omitempty"`
+	Main      string   `json:"main,omitempty"`
 	Location
 	Files   int `json:"files"`
 	Folders int `json:"folders"`
@@ -286,7 +288,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		return
 	}
 	defer func() { _ = dir.Close() }()
-	if w.shared != nil {
+	if w.shared != nil || w.StampListings {
 		info, err := dir.Stat(".")
 		if err != nil {
 			w.gap(loc.Path, "Folder changed")
