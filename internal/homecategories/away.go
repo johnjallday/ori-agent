@@ -3,9 +3,12 @@ package homecategories
 import (
 	"context"
 	"crypto/rand"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/johnjallday/ori-agent/internal/folderdigest"
@@ -91,11 +94,14 @@ func (d *Document) Queue(b Boundary, binding string, roots []Location, depth int
 			}
 		}
 	}
-	picker := b
-	picker.Excluded = nil
+	// A child selected before its parent was excluded is redundant.
+	// Drop it without probing anything below the parent.
+	b.Excluded = slices.DeleteFunc(slices.Clone(b.Excluded), func(skip Location) bool {
+		return slices.ContainsFunc(b.Excluded, func(other Location) bool { return folderpath.IsAncestor(other.Path, skip.Path) })
+	})
 	for _, skip := range b.Excluded {
 		if !slices.ContainsFunc(roots, func(root Location) bool { return root.Path != skip.Path && within(root.Path, skip.Path) }) ||
-			!picker.sameExclusion(skip) {
+			!b.sameExclusion(skip) {
 			return ErrChanged
 		}
 	}
@@ -113,7 +119,6 @@ func (t Ticket) Available(b Boundary, root Location) bool {
 	if !b.allowed(root.Path) || !b.current(root, "") {
 		return false
 	}
-	b.Excluded = nil
 	for _, skip := range t.Excluded {
 		if within(root.Path, skip.Path) && !b.sameExclusion(skip) {
 			return false
@@ -138,39 +143,74 @@ func (b Boundary) sameExclusion(skip Location) bool {
 }
 
 type directoryPage struct {
+	stamp   int64
 	entries []os.DirEntry
-	more    bool
+	file    *os.File
 	err     error
 }
 
-// One in-memory listing cache per worker attempt. Each walk still pins and
-// verifies the directory before lookup, then applies its own limits, rules
-// and exclusions. No cache, filenames or authorizations survive a pause.
-type sharedListings struct {
-	pages map[string]directoryPage
-	list  func(*os.Root, int) ([]os.DirEntry, bool, error)
+func (p *directoryPage) close() {
+	if p.file != nil {
+		_ = p.file.Close()
+		p.file = nil
+	}
 }
 
-func (c *sharedListings) read(loc Location, dir *os.Root, limit int) ([]os.DirEntry, bool, error) {
+// Only an unfinished listing holds a cursor. A later ticket may have more
+// budget than the first, so continue that same listing without fetching
+// entries beyond the current ticket's allowance (plus the usual sentinel).
+type sharedListings struct {
+	pages map[string]*directoryPage
+	open  func(*os.Root) (*os.File, error)
+}
+
+func (c *sharedListings) read(ctx context.Context, loc Location, dir *os.Root, limit int, stamp int64) ([]os.DirEntry, bool, error) {
 	if c == nil {
 		return listing(dir, limit)
 	}
-	page, ok := c.pages[loc.ID]
-	if !ok {
-		page.entries, page.more, page.err = c.list(dir, limit)
+	page := c.pages[loc.ID]
+	if page == nil {
+		page = &directoryPage{stamp: stamp}
 		c.pages[loc.ID] = page
+		page.file, page.err = c.open(dir)
+	} else if stamp != page.stamp {
+		// Do not present an old listing as evidence of a newer directory.
+		page.close()
+		page.err = ErrChanged
 	}
-	return page.entries[:min(limit, len(page.entries))], page.more || len(page.entries) > limit, page.err
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if page.file != nil && len(page.entries) <= limit {
+		entries, err := page.file.ReadDir(limit + 1 - len(page.entries))
+		page.entries = append(page.entries, entries...)
+		if err != nil && !errors.Is(err, io.EOF) {
+			page.err = err
+		}
+		if err != nil || len(page.entries) <= limit || limit == maxEntries {
+			page.close()
+		}
+	}
+	entries := slices.Clone(page.entries[:min(limit, len(page.entries))])
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return entries, len(page.entries) > limit, page.err
 }
+
+func openListing(dir *os.Root) (*os.File, error) { return dir.Open(".") }
 
 // InspectTickets shares listings only for this batch. A category edit can
 // revoke an individual ticket (ErrChanged). Other errors stop the attempt.
 func (b Boundary) InspectTickets(ctx context.Context, tickets []Ticket, check func(Ticket) error) (map[string]Look, error) {
-	return b.inspectTickets(ctx, tickets, check, listing)
+	return b.inspectTickets(ctx, tickets, check, openListing)
 }
 
-func (b Boundary) inspectTickets(ctx context.Context, tickets []Ticket, check func(Ticket) error, list func(*os.Root, int) ([]os.DirEntry, bool, error)) (map[string]Look, error) {
-	cache := &sharedListings{pages: map[string]directoryPage{}, list: list}
+func (b Boundary) inspectTickets(ctx context.Context, tickets []Ticket, check func(Ticket) error, open func(*os.Root) (*os.File, error)) (map[string]Look, error) {
+	cache := &sharedListings{pages: map[string]*directoryPage{}, open: open}
+	defer func() {
+		for _, p := range cache.pages {
+			p.close()
+		}
+	}()
 	results := make(map[string]Look, len(tickets))
 	for _, t := range tickets {
 		if err := ctx.Err(); err != nil {
@@ -181,7 +221,10 @@ func (b Boundary) inspectTickets(ctx context.Context, tickets []Ticket, check fu
 		} else if err != nil {
 			return nil, err
 		}
-		look, err := t.inspect(ctx, b, cache)
+		look, err := t.inspect(ctx, b, cache, func() error { return check(t) })
+		if err == ErrChanged {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -190,12 +233,15 @@ func (b Boundary) inspectTickets(ctx context.Context, tickets []Ticket, check fu
 	return results, nil
 }
 
-func (t Ticket) inspect(ctx context.Context, b Boundary, cache *sharedListings) (Look, error) {
+func (t Ticket) inspect(ctx context.Context, b Boundary, cache *sharedListings, check func() error) (Look, error) {
 	b.Category, b.Excluded, b.CheckGit = t.Category, t.Excluded, false
-	w := walk{Boundary: b, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit), depthLimit: t.Depth, shared: cache}
+	w := walk{Boundary: b, remaining: maxEntries, deadline: time.Now().Add(folderdigest.SurveyLimit), depthLimit: t.Depth, shared: cache, check: check}
 	for _, root := range t.Roots {
 		if err := ctx.Err(); err != nil {
 			return Look{}, err
+		}
+		if !w.active() {
+			return Look{}, w.stopped
 		}
 		if !t.Available(b, root) {
 			w.gap(root.Path, "A chosen folder changed or is unavailable")
@@ -203,6 +249,9 @@ func (t Ticket) inspect(ctx context.Context, b Boundary, cache *sharedListings) 
 		}
 		w.Roots = append(w.Roots, root)
 		w.visit(ctx, root, 0)
+		if w.stopped != nil {
+			return Look{}, w.stopped
+		}
 	}
 	return w.Look, ctx.Err()
 }

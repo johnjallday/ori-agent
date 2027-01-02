@@ -127,9 +127,17 @@ func (s *Service) reviewCategories(ctx context.Context, owner string, run sessio
 		}
 		tickets = append(tickets, t)
 	}
+	// Poll the exact claim and document revision between directory
+	// reads. Reload the document only on an edit or a ticket change.
+	revision, last := "", ""
 	results, err := b.InspectTickets(ctx, tickets, func(t homecategories.Ticket) error {
-		if err := run.checkSession(ctx, s.db, owner); err != nil {
-			return err
+		var rev string
+		err := s.db.QueryRowContext(ctx, `SELECT revision FROM home_categories WHERE scope=? AND EXISTS(SELECT 1 FROM away_sessions WHERE owner=? AND session=?)`, b.Scope, owner, run.persisted).Scan(&rev)
+		if err != nil {
+			return ErrChanged
+		}
+		if rev == revision && last == t.ID {
+			return nil
 		}
 		current, binding, doc, err := s.categoryContext(ctx, owner)
 		if err != nil || binding != key || current.Home != b.Home || current.Scope != b.Scope || !slices.Equal(current.Protected, b.Protected) {
@@ -138,6 +146,7 @@ func (s *Service) reviewCategories(ctx context.Context, owner string, run sessio
 		if active := doc.Away[t.Category]; active.Run != run.ID || active.ID != t.ID {
 			return homecategories.ErrChanged
 		}
+		revision, last = doc.Review.Revision, t.ID
 		return nil
 	})
 	if err != nil {

@@ -228,6 +228,8 @@ func (l *Look) gap(path, reason string) {
 }
 
 type walk struct {
+	check   func() error
+	stopped error
 	Boundary
 	Look
 	shared     *sharedListings
@@ -263,8 +265,15 @@ func (b Boundary) Inspect(ctx context.Context, roots []Location) (Look, error) {
 	return w.Look, nil
 }
 
+func (w *walk) active() bool {
+	if w.check != nil && w.stopped == nil {
+		w.stopped = w.check()
+	}
+	return w.stopped == nil
+}
+
 func (w *walk) visit(ctx context.Context, loc Location, depth int) {
-	if ctx.Err() != nil {
+	if ctx.Err() != nil || !w.active() {
 		return
 	}
 	if w.remaining == 0 || len(w.Rows) >= maxLookFolders || time.Now().After(w.deadline) {
@@ -288,7 +297,10 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 		}
 		w.Stamps[loc.ID] = info.ModTime().UnixNano()
 	}
-	entries, more, err := w.shared.read(loc, dir, w.remaining)
+	entries, more, err := w.shared.read(ctx, loc, dir, w.remaining, w.Stamps[loc.ID])
+	if ctx.Err() != nil || !w.active() {
+		return
+	}
 	if err != nil {
 		w.gap(loc.Path, "Couldn’t list folder")
 		return
@@ -301,8 +313,8 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 	rule, known := rules(w.Category)
 	evidence := evidence{rule: rule, general: !known, types: map[string]int{}}
 	var children []Location
-	for _, entry := range entries {
-		if ctx.Err() != nil {
+	for index, entry := range entries {
+		if ctx.Err() != nil || (index > 0 && index%64 == 0 && !w.active()) {
 			return
 		}
 		if time.Now().After(w.deadline) {
@@ -374,7 +386,7 @@ func (w *walk) visit(ctx context.Context, loc Location, depth int) {
 	evidence.explain(&row)
 	w.Rows = append(w.Rows, row)
 	for _, child := range children {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || w.stopped != nil {
 			return
 		}
 		w.visit(ctx, child, depth+1)

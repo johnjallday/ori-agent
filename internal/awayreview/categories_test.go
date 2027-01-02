@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/johnjallday/ori-agent/internal/filesearch"
 	"github.com/johnjallday/ori-agent/internal/homecategories"
 	"github.com/johnjallday/ori-agent/internal/resetstate"
 )
@@ -268,5 +269,61 @@ func TestCategoryPublicationCannotUndoForgetOrNewerForeground(t *testing.T) {
 				t.Fatal(current)
 			}
 		})
+	}
+}
+
+func TestMixedCategoryStaleWorkerCannotClearStageOrSkip(t *testing.T) {
+	s, _, r := categoryFixture(t)
+	ctx := t.Context()
+	sel := s.offer(ctx, "me", "documents").Selection
+	r.Selected = []Selection{sel}
+	categoryDo(t, s, r)
+	<-s.worker.done
+	old, err := s.load(ctx, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	categoryDo(t, s, Request{Action: "resume", Revision: s.revision})
+	<-s.worker.done
+	current, err := s.load(ctx, "me")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.stage(ctx, "me", sel.Key, current, []filesearch.AwayFile{{Path: "new"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.clearStage(ctx, "me", old); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.skip(ctx, "me", old, sel); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM away_inventory WHERE owner='me' AND path='new'").Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	if err := s.db.QueryRow("SELECT count(*) FROM away_coverage WHERE owner='me'").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestCategoryForgetReleasesClaimWithSession(t *testing.T) {
+	s, b, r := categoryFixture(t)
+	old := categoryPaused(t, s, r)
+	categoryDo(t, s, Request{Action: "forget", Revision: s.revision})
+	ctx := t.Context()
+	if err := old.checkSession(ctx, s.db, "me"); !errors.Is(err, ErrChanged) {
+		t.Fatal(err)
+	}
+	d, err := homecategories.ReadFrom(ctx, s.db, b.Scope)
+	if err != nil || len(d.Away) != 0 {
+		t.Fatal(d, err)
+	}
+	roots, _, err := b.Browse(ctx, homecategories.Location{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Queue(b, "assistant", roots, 2); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -165,8 +165,8 @@ export function firstLook(settings, initial, queue) {
   } = settings;
   let category = initial;
   let options = new Map();
-  const selected = new Map();
-  const excluded = new Map();
+  let selected = new Map();
+  let excluded = new Map();
   const under = (path, parent) => path.startsWith(parent + (parent.startsWith('/') ? '/' : '\\'));
   const covered = path => [...selected.keys()].some(root => under(path, root));
   const included = path =>
@@ -193,10 +193,16 @@ export function firstLook(settings, initial, queue) {
       excluded.set(row.path, row.id);
     }
   }
+  const exclusions = () =>
+    [...excluded].filter(
+      ([path]) =>
+        covered(path) &&
+        ![...excluded.keys()].some(parent => covered(parent) && under(path, parent))
+    );
   function picks() {
     return {
       picks: [...selected.values()],
-      exclude: [...excluded].filter(([path]) => covered(path)).map(([, key]) => key)
+      exclude: exclusions().map(([, key]) => key)
     };
   }
   let pending, guide;
@@ -212,8 +218,8 @@ export function firstLook(settings, initial, queue) {
     if (hasSnapshot) reviews.add(category);
     else reviews.delete(category);
     saved.saved_looks = [...reviews];
-    selected.clear();
-    excluded.clear();
+    selected = new Map();
+    excluded = new Map();
     options = new Map(data.choices.map(row => [row.path, row]));
     for (const row of data.picked || []) {
       selected.set(row.path, row.id);
@@ -475,12 +481,61 @@ export function firstLook(settings, initial, queue) {
     else body.append(assistantNotice(false));
     const backToCategories = button('Back to categories', leave);
     backToCategories.className = 'hc-link';
-    body.append(backToCategories, planAway(settings, category, choose));
+    body.append(backToCategories, foregroundPlan());
     actions.append(
       hasSnapshot ? button('Cancel', () => open(category)) : button('Skip for now', finish),
       local
     );
     if (guide) actions.append(assisted);
+  }
+  function foregroundPlan() {
+    const before = saved.revision;
+    // The user can still edit these choices before opening the planner.
+    // accept() allocates fresh maps when we reload the Assistant preview.
+    const rows = options;
+    const roots = selected;
+    const skips = excluded;
+    const keys = () => [
+      ...new Set([...roots.values(), ...skips.values(), ...[...rows.values()].map(row => row.id)])
+    ];
+    let expired = false;
+    const foreground = {
+      fields: () => ({ keep_category: category, keep_keys: expired ? [] : keys() }),
+      renew(fresh) {
+        if (keys().some(key => !fresh[key])) {
+          expired = true;
+          return;
+        }
+        for (const choices of [roots, skips]) {
+          for (const [path, key] of choices) choices.set(path, fresh[key]);
+        }
+        for (const [path, row] of rows) rows.set(path, { ...row, id: fresh[row.id] });
+      }
+    };
+    function resume() {
+      const revision = saved.revision;
+      if (before === revision) return choose();
+      // Refresh the separate Assistant preview, keeping the exact picks
+      // only when every key (including exclusions) survived the edit.
+      return load(
+        'look-open',
+        {},
+        data => {
+          selected.clear();
+          excluded.clear();
+          if (!expired && data.look_revision === revision) {
+            options = rows;
+            selected = roots;
+            excluded = skips;
+          }
+          choose();
+          if (expired || data.look_revision !== revision)
+            error.textContent = 'Your folder choices changed or expired. Choose them again.';
+        },
+        leave
+      );
+    }
+    return planAway({ ...settings, foreground }, category, resume);
   }
   let depth = 3;
   function reviewTicket() {
@@ -505,7 +560,7 @@ export function firstLook(settings, initial, queue) {
       ticketDetails({
         category,
         roots: [...selected.keys()],
-        excluded: [...excluded.keys()].filter(covered),
+        excluded: exclusions().map(([path]) => path),
         depth
       }),
       label,

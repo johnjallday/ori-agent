@@ -56,15 +56,21 @@ if sys.argv[2] == '--categories':
     # it into the report. No tracing code ships in the application.
     source = root / 'internal/homecategories/away.go'
     trace = run / 'category-trace.go.fixture'
-    mark = 'page.entries, page.more, page.err = c.list(dir, limit)'
+    mark = 'page.entries = append(page.entries, entries...)'
     assert source.read_text().count(mark) == 1
     trace.write_text(source.read_text().replace(mark, """
+        {
         home, err := os.UserHomeDir()
         if err != nil || filepath.Dir(filepath.Dir(home)) != os.Getenv("ORI_AWAY_TEST_ROOT") { panic("not isolated") }
         log, err := os.OpenFile(filepath.Join(home, "ticket-listings"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
         if err != nil { panic(err) }
         if _, err = log.WriteString(loc.Path + "\\n"); err != nil { panic(err) }
         if err = log.Close(); err != nil { panic(err) }
+        if _, hold := os.Stat(filepath.Join(home, "hold-ticket")); hold == nil {
+            <-ctx.Done()
+            return nil, false, ctx.Err()
+        }
+        }
         """ + mark))
     replace[str(source)] = str(trace)
 if sys.argv[2] in ('--chosen', '--saved', '--collections'):

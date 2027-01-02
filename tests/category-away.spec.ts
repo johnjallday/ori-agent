@@ -90,6 +90,39 @@ test('Category tickets · ' + step, async ({ page, request, baseURL }) => {
     expect(saved.saved_looks.sort()).toEqual(['Photography', 'Software']);
     expect((await away('history')).category_results.map(r => r.category)).toEqual(['Photography']);
     expect((await away('view')).tickets).toBeUndefined();
+
+    // Hold the first real listing in the test build until Cancel reaches
+    // the worker. A cancellation while waiting for capacity cannot pass.
+    await open();
+    await pick('Plan for Away Mode');
+    await pick('Music');
+    await check('Shared').check();
+    await pick('Open ' + path('Shared'));
+    await check('Shared/Tax').uncheck();
+    await pick('Review selection (1)');
+    await pick('Queue ticket');
+    await expect(byName(dialog, 'Withdraw Music')).toBeVisible();
+    await pick('Done');
+    await writeFile(path('hold-ticket'), 'wait', { flag: 'wx' });
+    await out();
+    const include = panel.getByLabel('Include pending category tickets');
+    await expect(include.or(button('New review'))).toBeVisible();
+    if (await button('New review').isVisible()) await button('New review').click();
+    await include.check();
+    await button('Activate Away Mode').click();
+    await button('Confirm this review').click();
+    const listings = async () => (await readFile(trace, 'utf8')).trim().split('\n');
+    await expect.poll(async () => (await listings()).length, { timeout: 160000 }).toBe(4);
+    await button('Cancel review').click();
+    await expect(button('Activate Away Mode')).toBeDisabled();
+    expect((await categories('open')).saved_looks.sort()).toEqual(['Photography', 'Software']);
+    expect((await away('view')).tickets).toBeUndefined();
+    const history = await away('history');
+    expect(history.category_results).toMatchObject([{ category: 'Music', status: 'cancelled' }]);
+    expect(await listings()).toHaveLength(4);
+    await button('While you were away').click();
+    await expect(panel).toContainText('Music · cancelled');
+    await shot('cancelled-in-progress', panel);
     return;
   }
   await open();
@@ -101,9 +134,9 @@ test('Category tickets · ' + step, async ({ page, request, baseURL }) => {
   await pick('Software');
   await pick('Browse Home');
   await check('Software').check();
-  await pick('Review selection (1)');
-  await pick('Scan locally');
-  await expect(dialog).toContainText('What I found');
+  await check('Documents').check();
+  await pick('Review selection (2)');
+  await check('Documents').uncheck();
   await pick('Plan for Away Mode');
   await expect(byName(dialog, 'Software')).toHaveCount(0);
   for (const name of ['Music', 'Photography']) {
@@ -116,6 +149,15 @@ test('Category tickets · ' + step, async ({ page, request, baseURL }) => {
     await dialog.getByRole('combobox').selectOption({ index: name === 'Music' ? 2 : 3 });
     await pick('Queue ticket');
     await expect(byName(dialog, 'Withdraw ' + name)).toBeVisible();
+    if (name === 'Music') {
+      await pick('Back');
+      await expect(check('Software')).toBeChecked();
+      await expect(check('Documents')).not.toBeChecked();
+      await shot('retained-foreground', dialog);
+      await pick('Scan locally');
+      await expect(dialog).toContainText('What I found');
+      await pick('Plan for Away Mode');
+    }
   }
   await shot('queued', dialog);
   await pick('Done');

@@ -110,7 +110,7 @@ func (b *ServerBuilder) initializeFileSearch() {
 						return homecategories.Boundary{}, "", err
 					}
 					boundary, err := b.sessionHandler.CategoryLookBoundary(homecategories.Scope(owner, binding.HQWorkspaceID, binding.AssistantID))
-					return boundary, digestOf(binding), err
+					return boundary, ticketBinding(binding), err
 				},
 				ScanManager: func(actor awayreview.Requester) bool {
 					_, ok := b.scanManagerSettings(actor)

@@ -12,17 +12,25 @@ import (
 	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
+// Relationship state also changes for unrelated previews. Durable
+// ticket identity follows the actual owner, Assistant and HQ seat.
+func ticketBinding(b personalassistant.KnowledgeBinding) string {
+	return digestOf([]string{b.UserID, b.AssistantID, b.HQWorkspaceID, b.EntryAgentInstanceID})
+}
+
 type lookRequest struct {
-	Depth    *int     `json:"depth"`
-	Ticket   string   `json:"ticket"`
-	Explore  string   `json:"explore"`
-	Answer   string   `json:"answer"`
-	Finding  string   `json:"finding"`
-	CheckGit bool     `json:"check_git"`
-	Category string   `json:"category"`
-	Inside   string   `json:"inside"`
-	Exclude  []string `json:"exclude"`
-	Picks    []string `json:"picks"`
+	KeepCategory string   `json:"keep_category"`
+	KeepKeys     []string `json:"keep_keys"`
+	Depth        *int     `json:"depth"`
+	Ticket       string   `json:"ticket"`
+	Explore      string   `json:"explore"`
+	Answer       string   `json:"answer"`
+	Finding      string   `json:"finding"`
+	CheckGit     bool     `json:"check_git"`
+	Category     string   `json:"category"`
+	Inside       string   `json:"inside"`
+	Exclude      []string `json:"exclude"`
+	Picks        []string `json:"picks"`
 }
 
 type lookTarget struct {
@@ -62,6 +70,30 @@ func (c *lookChoices) offer(target lookTarget, folders []homecategories.Location
 		choices = append(choices, homecategories.Location{Path: folder.Path, ID: key})
 	}
 	return choices
+}
+
+// Carry the foreground picker across this caller's own Away edit only.
+// Rotate the opaque keys without extending expiry or resolving new paths.
+func (c *lookChoices) renew(target lookTarget, revision string, keys []string) map[string]string {
+	if len(keys) > 8192 {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	renewed := make(map[string]string, len(keys))
+	now := time.Now()
+	for _, old := range keys {
+		item, ok := c.pending[old]
+		if !ok || item.target != target || !now.Before(item.expires) {
+			continue
+		}
+		delete(c.pending, old)
+		item.target.revision = revision
+		key := rand.Text()
+		c.pending[key] = item
+		renewed[old] = key
+	}
+	return renewed
 }
 
 func (c *lookChoices) resolve(target lookTarget, key string) (homecategories.Location, bool) {
@@ -196,7 +228,7 @@ func (s *Server) categoryLook(w http.ResponseWriter, r *http.Request, store home
 	}
 	if action != "look-browse" {
 		result["look_revision"] = target.revision
-		result["tickets"] = d.Pending(digestOf(binding))
+		result["tickets"] = d.Pending(ticketBinding(binding))
 		look := d.VisibleLook(req.Category)
 		result["guide"] = s.offerGuide(ctx, before, target, look, explore)
 		if look != nil {

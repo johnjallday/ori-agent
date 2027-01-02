@@ -35,8 +35,12 @@ export function awayInvitation(options, choose, current, cancel) {
   async function change(action, look) {
     screen('Checking your tickets…');
     try {
-      const latest = await request(action, { revision: saved.revision, look });
+      const latest = await request(action, {
+        revision: saved.revision,
+        look: { ...look, ...options.foreground?.fields() }
+      });
       if (!dialog.open) return;
+      options.foreground?.renew(latest.renewed || {});
       Object.assign(saved, latest, { tickets: latest.tickets || [] });
       plan();
     } catch (e) {

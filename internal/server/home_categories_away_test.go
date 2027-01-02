@@ -6,6 +6,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/johnjallday/ori-agent/internal/homecategories"
+	"github.com/johnjallday/ori-agent/internal/personalassistant"
 )
 
 func TestCategoryAwayQueueRequiresCurrentExplicitChoices(t *testing.T) {
@@ -93,4 +97,51 @@ func TestCategoryAwayQueueRequiresCurrentExplicitChoices(t *testing.T) {
 		t.Fatal(got)
 	}
 	call("away-withdraw", 409)
+}
+
+func TestCategoryPickerRenewalPreservesExpiryAndScope(t *testing.T) {
+	var choices lookChoices
+	target := lookTarget{revision: "before", category: "Software"}
+	other := target
+	other.category = "Music"
+	folders := []homecategories.Location{{Path: "one", ID: "1"}, {Path: "two", ID: "2"}}
+	keys := choices.offer(target, folders)
+	unrelated := choices.offer(other, folders)[0].ID
+	old, stale := keys[0].ID, keys[1].ID
+	expires := choices.pending[old].expires
+	expired := choices.pending[stale]
+	expired.expires = time.Now().Add(-time.Minute)
+	choices.pending[stale] = expired
+	rotated := choices.renew(target, "after", []string{old, stale, unrelated, "forged"})
+	if len(rotated) != 1 || rotated[old] == "" || !choices.pending[rotated[old]].expires.Equal(expires) {
+		t.Fatal(rotated)
+	}
+	target.revision = "after"
+	if _, ok := choices.resolve(target, old); ok {
+		t.Fatal("reused stale selection")
+	}
+	if folder, ok := choices.resolve(target, rotated[old]); !ok || folder != folders[0] {
+		t.Fatal(folder, ok)
+	}
+	target.binding.AssistantID = "other"
+	if _, ok := choices.resolve(target, rotated[old]); ok {
+		t.Fatal("reused across identities")
+	}
+}
+
+func TestCategoryTicketIdentitySurvivesUnrelatedPreview(t *testing.T) {
+	b := personalassistant.KnowledgeBinding{UserID: "owner", AssistantID: "assistant", HQWorkspaceID: "hq", EntryAgentInstanceID: "seat", StateVersion: 5}
+	expected := ticketBinding(b)
+	b.StateVersion++
+	if ticketBinding(b) != expected {
+		t.Fatal("lost pending ticket after preview")
+	}
+	for _, field := range []*string{&b.UserID, &b.AssistantID, &b.HQWorkspaceID, &b.EntryAgentInstanceID} {
+		old := *field
+		*field = "other"
+		if ticketBinding(b) == expected {
+			t.Fatal("retargeted", old)
+		}
+		*field = old
+	}
 }

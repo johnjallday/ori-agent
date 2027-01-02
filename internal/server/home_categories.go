@@ -15,6 +15,7 @@ import (
 // The Categories sheet needs only the names of categories with saved reviews.
 // The look endpoints recheck folder access before returning findings.
 type categoryReviewView struct {
+	Renewed map[string]string `json:"renewed,omitempty"`
 	homecategories.Review
 	Confirmed  []string                    `json:"confirmed,omitempty"`
 	Tickets    []homecategories.TicketView `json:"tickets,omitempty"`
@@ -125,7 +126,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 			}
 			orihttp.Success(w, map[string]any{"categories": items})
 		} else {
-			orihttp.Success(w, localCategoryReview(d.Review, d, digestOf(binding)))
+			orihttp.Success(w, localCategoryReview(d.Review, d, ticketBinding(binding)))
 		}
 		return
 	}
@@ -136,7 +137,7 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	switch req.Action {
 	case "away-queue", "away-withdraw":
 		ticket := req.Look
-		key := digestOf(binding)
+		key := ticketBinding(binding)
 		if req.Action == "away-withdraw" {
 			err = d.Withdraw(key, ticket.Category, ticket.Ticket)
 		} else {
@@ -223,6 +224,11 @@ func (s *Server) handleHomeCategories(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		orihttp.InternalError(w, "Couldn’t save your changes. Try again.")
 	default:
-		orihttp.Success(w, localCategoryReview(review, d, digestOf(binding)))
+		view := localCategoryReview(review, d, ticketBinding(binding))
+		if (req.Action == "away-queue" || req.Action == "away-withdraw") && req.Look.KeepCategory != "" && req.Look.KeepCategory != req.Look.Category {
+			target := lookTarget{binding, req.Revision, req.Look.KeepCategory}
+			view.Renewed = s.lookChoices.renew(target, review.Revision, req.Look.KeepKeys)
+		}
+		orihttp.Success(w, view)
 	}
 }

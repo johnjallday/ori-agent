@@ -160,9 +160,13 @@ func New(db *sql.DB, resolve Resolve, host Host) *Service {
 }
 
 func (s *Service) load(ctx context.Context, owner string) (session, error) {
+	return s.loadFrom(ctx, s.db, owner)
+}
+
+func (s *Service) loadFrom(ctx context.Context, db queryRower, owner string) (session, error) {
 	var raw string
 	var run session
-	err := s.db.QueryRowContext(ctx, `SELECT session FROM away_sessions WHERE owner=?`, owner).Scan(&raw)
+	err := db.QueryRowContext(ctx, `SELECT session FROM away_sessions WHERE owner=?`, owner).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return run, nil
 	}
